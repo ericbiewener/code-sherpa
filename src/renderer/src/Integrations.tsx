@@ -1,30 +1,22 @@
-import { ArrowRight, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import type {
-  AgentSettings,
-  AppState,
-  NewSession,
-  ProfileInfo,
-  SherpaAPI,
-} from '../../shared/types'
+import type { AgentSettings, AppState, ProfileInfo, SherpaAPI } from '../../shared/types'
 import { IntegrationEditor } from './IntegrationEditor'
-import { SessionHistory } from './SessionHistory'
 import { AgentIcon, agentNames, cleanError } from './ui'
 
 interface Props {
   state: AppState
   api: SherpaAPI
   onState: (state: AppState) => void
-  onStart: (input: NewSession) => Promise<void>
-  onResume: (id: string) => void
+  disabled: boolean
 }
 
-export function Integrations({ state, api, onState, onStart, onResume }: Props) {
+export function Integrations({ state, api, onState, disabled }: Props) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<{ id: string; focusName?: boolean }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const actionsDisabled = busy || adding || !!editing || !!state.configError
+  const actionsDisabled = disabled || busy || adding || !!editing || !!state.configError
   function cancelEdit() {
     setAdding(false)
     setEditing(undefined)
@@ -67,22 +59,10 @@ export function Integrations({ state, api, onState, onStart, onResume }: Props) 
       setBusy(false)
     }
   }
-  async function launch(profile: ProfileInfo) {
-    if (busy) return
-    setBusy(true)
-    setError('')
-    try {
-      await onStart({ profileId: profile.id, cwd: state.defaultCwd })
-    } catch (error) {
-      setError(cleanError(error))
-    } finally {
-      setBusy(false)
-    }
-  }
   return (
-    <section className="commands-page">
-      <header className="commands-heading">
-        <h1>Basic Agent Session</h1>
+    <section aria-labelledby="integrations-heading">
+      <header className="settings-section-heading">
+        <h2 id="integrations-heading">Integrations</h2>
         <button
           type="button"
           className="secondary-button"
@@ -114,20 +94,14 @@ export function Integrations({ state, api, onState, onStart, onResume }: Props) 
               <IntegrationEditor
                 profile={profile}
                 focusName={editing.focusName}
-                busy={busy}
+                busy={busy || disabled}
                 onSave={save}
                 onCancel={cancelEdit}
               />
             ) : (
               <>
                 <div className="command-row">
-                  <button
-                    type="button"
-                    className="command-launch"
-                    aria-label={profile.name}
-                    disabled={actionsDisabled || !!profile.error}
-                    onClick={() => void launch(profile)}
-                  >
+                  <div className="integration-summary">
                     <AgentIcon harness={profile.harness} size={28} />
                     <span className="command-label">
                       <strong>{profile.name}</strong>
@@ -136,8 +110,7 @@ export function Integrations({ state, api, onState, onStart, onResume }: Props) 
                         {profile.options.model ? ` · ${profile.options.model}` : ''}
                       </span>
                     </span>
-                    <ArrowRight size={16} aria-hidden="true" />
-                  </button>
+                  </div>
                   <button
                     type="button"
                     className="icon-button command-action"
@@ -183,19 +156,12 @@ export function Integrations({ state, api, onState, onStart, onResume }: Props) 
           No integrations saved. Choose an integration to configure your first agent.
         </p>
       )}
-      {adding && <IntegrationEditor busy={busy} onSave={save} onCancel={cancelEdit} />}
+      {adding && <IntegrationEditor busy={busy || disabled} onSave={save} onCancel={cancelEdit} />}
       {error && (
         <p className="inline-error" role="alert">
           {error}
         </p>
       )}
-      <SessionHistory
-        sessions={state.sessions.filter((session) => !session.prUrl)}
-        title="Recent sessions"
-        label="Saved sessions"
-        busy={busy}
-        onResume={onResume}
-      />
     </section>
   )
 }

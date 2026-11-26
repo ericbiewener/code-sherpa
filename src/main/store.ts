@@ -4,8 +4,11 @@ import { z } from 'zod'
 import { harnesses, type Session } from '../shared/types'
 import { agentSettingsSchema, prUrlSchema, settingsMigrationSchema } from '../shared/validation'
 
+import { snapshotSchema, stepSchema } from '../shared/walkthrough'
+
 const itemSchema = z.object({
   id: z.string(),
+  step: stepSchema.optional(),
   role: z.enum(['user', 'assistant', 'tool', 'notice']),
   text: z.string(),
   title: z.string().optional(),
@@ -22,6 +25,7 @@ const sessionSchema = z.object({
   profileName: z.string().optional(),
   title: z.string(),
   prUrl: prUrlSchema.optional(),
+  snapshot: snapshotSchema.optional(),
   cwd: z.string(),
   model: z.string().optional(),
   resumeId: z.string().optional(),

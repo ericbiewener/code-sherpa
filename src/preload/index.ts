@@ -7,6 +7,8 @@ const api: SherpaAPI = {
   cloneProfile: (id) => ipcRenderer.invoke('sherpa:profile-clone', id),
   updateProfile: (id, settings) => ipcRenderer.invoke('sherpa:profile-update', id, settings),
   deleteProfile: (id) => ipcRenderer.invoke('sherpa:profile-delete', id),
+  updateWalkthroughSettings: (settings) =>
+    ipcRenderer.invoke('sherpa:walkthrough-settings', settings),
   reloadConfig: () => ipcRenderer.invoke('sherpa:config-reload'),
   createSession: (input) => ipcRenderer.invoke('sherpa:create', input),
   configureSession: (id, profileId) =>
@@ -15,6 +17,10 @@ const api: SherpaAPI = {
   sendMessage: (id, text) => ipcRenderer.invoke('sherpa:send', id, text),
   interrupt: (id) => ipcRenderer.invoke('sherpa:interrupt', id),
   respond: (id, requestId, reply) => ipcRenderer.invoke('sherpa:respond', id, requestId, reply),
+  nextStep: (id) => ipcRenderer.invoke('sherpa:next-step', id),
+  readReference: (id, ref) => ipcRenderer.invoke('sherpa:reference', id, ref),
+  openReference: (id, ref) => ipcRenderer.invoke('sherpa:open-reference', id, ref),
+  openCheckout: (id) => ipcRenderer.invoke('sherpa:open-checkout', id),
   openExternal: (url) => ipcRenderer.invoke('sherpa:open', url),
   onState: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, state: AppState) => callback(state)

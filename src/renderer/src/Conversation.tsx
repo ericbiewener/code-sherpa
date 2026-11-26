@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleHelp,
   FileCode2,
+  FolderOpen,
   Info,
   Loader2,
   ShieldCheck,
@@ -14,8 +15,6 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type {
   Interaction,
   InteractionReply,
@@ -25,6 +24,7 @@ import type {
   TranscriptItem,
 } from '../../shared/types'
 import type { Perform } from './App'
+import { MessageMarkdown, StepCard } from './StepCard'
 import { AgentIcon, agentNames, statusLabels } from './ui'
 
 interface Props {
@@ -58,9 +58,29 @@ export function Conversation({
   const sticky = useRef(true)
   const busy = ['starting', 'running', 'waiting'].includes(session.status)
 
+  const steps = session.messages.filter((m) => m.step && m.step.kind !== 'answer')
+  const [historyId, setHistoryId] = useState('')
+  const activeStep = steps.find((m) => m.id === historyId) ?? steps.at(-1)
+  const stepIndex = steps.findIndex((m) => m === activeStep)
+  const start = activeStep ? session.messages.indexOf(activeStep) : 0
+  const next = steps[stepIndex + 1]
+  const visible = session.snapshot
+    ? session.messages.slice(start, next ? session.messages.indexOf(next) : undefined)
+    : session.messages
+  const activeId = activeStep?.id
+  const previousStep = useRef<string | undefined>(undefined)
+  const latestMessage = visible.at(-1)
   useEffect(() => {
-    if (sticky.current) scroll.current?.scrollTo({ top: scroll.current.scrollHeight })
-  }, [])
+    const element = scroll.current
+    if (!element) return
+    if (activeId && previousStep.current !== activeId) {
+      element.scrollTop = 0
+    } else if (sticky.current && latestMessage?.id !== activeId) {
+      element.scrollTop = element.scrollHeight
+    }
+    previousStep.current = activeId
+  }, [activeId, latestMessage])
+
   useEffect(() => {
     if (composer.current) {
       composer.current.style.height = 'auto'
@@ -73,7 +93,11 @@ export function Conversation({
 
   async function send() {
     if (busy || sending || session.settingsMigration || !draft.trim()) return
-    const text = draft.trim()
+    const text =
+      historyId && next && activeStep?.step
+        ? `About step ${stepIndex + 1}, “${activeStep.step.title}”: ${draft.trim()}`
+        : draft.trim()
+    setHistoryId('')
     setSending(true)
     sticky.current = true
     onDraft('')
@@ -81,7 +105,7 @@ export function Conversation({
       try {
         await api.sendMessage(session.id, text)
       } catch (error) {
-        onDraft(text)
+        onDraft(draft)
         throw error
       }
     })
@@ -90,7 +114,7 @@ export function Conversation({
   }
 
   return (
-    <div className="conversation">
+    <div className={session.snapshot ? 'conversation guided-review' : 'conversation'}>
       <header className="conversation-header">
         <button type="button" className="secondary-button" onClick={onBack} disabled={navigating}>
           <ArrowLeft size={15} />
@@ -101,6 +125,54 @@ export function Conversation({
         </span>
         <span className={`status-badge ${session.status}`}>{statusLabels[session.status]}</span>
       </header>
+      {session.snapshot && (
+        <nav className="review-nav" aria-label="Walkthrough navigation">
+          <div>
+            <div className="review-heading">
+              <strong>{session.snapshot.title}</strong>
+              <button
+                type="button"
+                className="checkout-link"
+                aria-label="Open checkout in VS Code"
+                title="Open checkout directory in VS Code"
+                onClick={() => void perform(() => api.openCheckout(session.id))}
+              >
+                <FolderOpen size={14} />
+                Open in VS Code
+              </button>
+            </div>
+            <span>{session.prUrl}</span>
+          </div>
+          {!!steps.length && (
+            <select
+              aria-label="Walkthrough step"
+              value={activeId}
+              onChange={(e) =>
+                setHistoryId(e.target.value === steps.at(-1)?.id ? '' : e.target.value)
+              }
+            >
+              {steps.map((m, i) => (
+                <option key={m.id} value={m.id}>
+                  {i + 1}. {m.step?.title}
+                </option>
+              ))}
+            </select>
+          )}
+          {!steps.at(-1)?.step?.final && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy || sending}
+              onClick={() => {
+                setHistoryId('')
+                void perform(() => api.nextStep(session.id))
+              }}
+            >
+              {next ? 'Continue from latest' : steps.length ? 'Next step' : 'Request first step'}
+            </button>
+          )}
+        </nav>
+      )}
       {session.settingsMigration && (
         <form
           className="session-settings-recovery"
@@ -158,15 +230,56 @@ export function Conversation({
         }}
       >
         <div className="transcript-inner">
-          {session.messages.map((message) => (
-            <Message
-              key={message.id}
-              message={message}
-              harness={session.harness}
-              api={api}
-              perform={perform}
-            />
-          ))}
+          {visible.map((message) =>
+            message.step ? (
+              <StepCard
+                key={message.id}
+                step={message.step}
+                number={stepIndex + 1}
+                id={session.id}
+                api={api}
+                perform={perform}
+              />
+            ) : session.snapshot &&
+              message.role === 'assistant' &&
+              /^\s*(?:```(?:json|walkthrough)?\s*)?\{\s*"(?:title|step|kind)"/i.test(
+                message.text,
+              ) ? (
+              message.state === 'running' ? (
+                <div key={message.id} className="notice-message">
+                  Preparing walkthrough step…
+                </div>
+              ) : (
+                <details key={message.id} className="step-format-error">
+                  <summary>This step could not be displayed. View the agent’s response</summary>
+                  <pre>{message.text}</pre>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(() =>
+                        api.sendMessage(
+                          session.id,
+                          'Resend the last explanation using the walkthrough JSON format and valid code references.',
+                        ),
+                      )
+                    }
+                  >
+                    Request corrected step
+                  </button>
+                </details>
+              )
+            ) : (
+              <Message
+                key={message.id}
+                message={message}
+                harness={session.harness}
+                api={api}
+                perform={perform}
+              />
+            ),
+          )}
           {busy && !session.interactions.length && (
             <div className="working-indicator">
               <Loader2 size={14} className="spin" />
@@ -337,25 +450,7 @@ function Message({
         </time>
       </div>
       <div className="message-content">
-        <Markdown
-          remarkPlugins={[remarkGfm]}
-          components={{
-            a: ({ href, children }) => (
-              <a
-                href={href}
-                onClick={(event) => {
-                  event.preventDefault()
-                  if (href) void perform(() => api.openExternal(href))
-                }}
-              >
-                {children}
-              </a>
-            ),
-            img: ({ alt }) => <span className="image-placeholder">[Image: {alt ?? 'image'}]</span>,
-          }}
-        >
-          {message.text}
-        </Markdown>
+        <MessageMarkdown text={message.text} api={api} perform={perform} />
       </div>
     </article>
   )

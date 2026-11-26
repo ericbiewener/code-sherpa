@@ -13,6 +13,7 @@ export class PiAdapter extends BaseAdapter {
     const resumeId = session.resumeId
     const args = ['--mode', 'rpc']
     const settings = session.settings?.harness === 'pi' ? session.settings.options : {}
+    if (session.snapshot) args.push('--tools', 'read,grep,find,ls')
     if (settings.provider) args.push('--provider', settings.provider)
     if (settings.model) args.push('--model', settings.model)
     if (settings.thinking) args.push('--thinking', settings.thinking)

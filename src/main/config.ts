@@ -2,8 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readlink, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { type AgentSettings, type AppConfig, agentNames } from '../shared/types'
-import { agentSettingsSchema, configSchema } from '../shared/validation'
+import {
+  type AgentSettings,
+  type AppConfig,
+  agentNames,
+  type WalkthroughSettings,
+} from '../shared/types'
+import { agentSettingsSchema, configSchema, walkthroughSettingsSchema } from '../shared/validation'
 import { readConfig } from './legacy-settings'
 
 export function defaultConfig(): AppConfig {
@@ -113,6 +118,13 @@ export class ConfigStore {
       if (index === -1) throw new Error('Integration settings no longer exist')
       config.profiles.splice(index, 1)
       if (config.defaultProfileId === id) delete config.defaultProfileId
+    })
+  }
+
+  updateWalkthroughSettings(input: WalkthroughSettings): Promise<AppConfig> {
+    const settings = walkthroughSettingsSchema.parse(input)
+    return this.update((config) => {
+      config.walkthrough = settings
     })
   }
 

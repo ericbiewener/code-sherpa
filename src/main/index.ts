@@ -8,7 +8,9 @@ import {
   newSessionSchema,
   promptSchema,
   replySchema,
+  walkthroughSettingsSchema,
 } from '../shared/validation'
+import { codeRefSchema } from '../shared/walkthrough'
 import { errorMessage } from './agents/transport'
 import { ConfigStore, configFilePath, defaultConfig } from './config'
 import { shellEnvironment } from './discovery'
@@ -16,6 +18,8 @@ import { SessionManager } from './session-manager'
 import { SessionStore } from './store'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
+const backgroundTest = process.env.SHERPA_E2E_BACKGROUND === '1'
+if (backgroundTest && process.platform === 'darwin') app.setActivationPolicy('accessory')
 // Useful for isolated development/testing, without touching normal conversation data.
 if (process.env.SHERPA_DATA_DIR) app.setPath('userData', process.env.SHERPA_DATA_DIR)
 app.setName('Code Sherpa')
@@ -26,6 +30,7 @@ let quitting = false
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => {
+    if (backgroundTest) return
     window?.show()
     window?.focus()
   })
@@ -92,9 +97,16 @@ else {
           throw error
         }
       })
+      handle('sherpa:walkthrough-settings', async (input) => {
+        manager?.setConfig(
+          await configStore.updateWalkthroughSettings(walkthroughSettingsSchema.parse(input)),
+        )
+      })
       handle('sherpa:create', async (input) => {
         const parsed = newSessionSchema.parse(input)
-        return manager?.create(parsed)
+        return parsed.prUrl
+          ? manager?.createWalkthrough({ ...parsed, prUrl: parsed.prUrl })
+          : manager?.create(parsed)
       })
       handle('sherpa:configure-session', (id, profileId) =>
         manager?.configureSession(idSchema.parse(id), idSchema.parse(profileId)),
@@ -107,6 +119,18 @@ else {
       handle('sherpa:respond', (id, request, reply) =>
         manager?.respond(idSchema.parse(id), idSchema.parse(request), replySchema.parse(reply)),
       )
+      handle('sherpa:next-step', (id) => manager?.nextStep(idSchema.parse(id)))
+      handle('sherpa:reference', (id, ref) =>
+        manager?.reference(idSchema.parse(id), codeRefSchema.parse(ref)),
+      )
+      handle('sherpa:open-reference', async (id, ref) => {
+        const url = await manager?.referenceLink(idSchema.parse(id), codeRefSchema.parse(ref))
+        if (url) await shell.openExternal(url)
+      })
+      handle('sherpa:open-checkout', async (id) => {
+        const url = await manager?.checkoutLink(idSchema.parse(id))
+        if (url) await shell.openExternal(url)
+      })
       handle('sherpa:open', async (value) => {
         if (typeof value !== 'string') throw new Error('Invalid URL')
         const url = new URL(value)
@@ -124,12 +148,14 @@ else {
       )
       createWindow()
       app.on('activate', () => {
+        if (backgroundTest) return
         if (!window) createWindow()
         else window.show()
       })
     })
     .catch((error) => {
-      dialog.showErrorBox('Code Sherpa could not start', String(error))
+      if (backgroundTest) console.error('Code Sherpa could not start', error)
+      else dialog.showErrorBox('Code Sherpa could not start', String(error))
       app.quit()
     })
 }
@@ -137,6 +163,7 @@ else {
 function createWindow() {
   window = new BrowserWindow({
     show: false,
+    focusable: !backgroundTest,
     width: 1000,
     height: 760,
     minWidth: 640,
@@ -150,9 +177,11 @@ function createWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: !backgroundTest,
     },
   })
   window.once('ready-to-show', () => {
+    if (backgroundTest) return
     window?.maximize()
     window?.show()
   })
@@ -167,7 +196,7 @@ function createWindow() {
   })
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
     void window.loadURL(process.env.ELECTRON_RENDERER_URL)
-    window.webContents.openDevTools()
+    if (!backgroundTest) window.webContents.openDevTools()
   } else void window.loadFile(join(directory, '../renderer/index.html'))
 }
 

@@ -1,9 +1,9 @@
-import { GitPullRequest, Menu, Terminal } from 'lucide-react'
+import { GitPullRequest, Menu, Settings } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 const pages = [
   { id: 'walkthrough', label: 'PR Walkthrough', icon: GitPullRequest },
-  { id: 'basic', label: 'Basic Agent Session', icon: Terminal },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ] as const
 
 export type AppPage = (typeof pages)[number]['id']

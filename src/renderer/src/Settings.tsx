@@ -1,0 +1,33 @@
+import type {
+  AppState,
+  WalkthroughSettings as CheckoutSettings,
+  SherpaAPI,
+} from '../../shared/types'
+import { Integrations } from './Integrations'
+import { WalkthroughSettings } from './WalkthroughSettings'
+
+export function Settings({
+  state,
+  api,
+  busy,
+  onState,
+  onSaveCheckoutSettings,
+}: {
+  state: AppState
+  api: SherpaAPI
+  busy: boolean
+  onState: (state: AppState) => void
+  onSaveCheckoutSettings: (settings: CheckoutSettings) => Promise<void>
+}) {
+  return (
+    <section className="settings-page">
+      <h1>Settings</h1>
+      <Integrations state={state} api={api} onState={onState} disabled={busy} />
+      <WalkthroughSettings
+        settings={state.config.walkthrough}
+        disabled={busy || !!state.configError}
+        onSave={onSaveCheckoutSettings}
+      />
+    </section>
+  )
+}

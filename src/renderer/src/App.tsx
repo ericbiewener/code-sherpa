@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { AppState, NewSession } from '../../shared/types'
 import { Conversation } from './Conversation'
-import { Integrations } from './Integrations'
 import { type AppPage, Navigation } from './Navigation'
+import { Settings } from './Settings'
 import { cleanError } from './ui'
 import { Walkthrough } from './Walkthrough'
 
@@ -122,17 +122,25 @@ export function App() {
           draft={drafts[active.id] ?? ''}
           onDraft={(text) => setDrafts((current) => ({ ...current, [active.id]: text }))}
           perform={perform}
-          backLabel={page === 'walkthrough' ? 'Walkthroughs' : 'Integrations'}
+          backLabel="Walkthroughs"
           navigating={pending}
-          onBack={() => void navigate(page)}
+          onBack={() => void navigate('walkthrough')}
         />
-      ) : page === 'basic' ? (
-        <Integrations
+      ) : page === 'settings' ? (
+        <Settings
           state={state}
           api={api}
           onState={setState}
-          onStart={startSession}
-          onResume={resumeSession}
+          busy={pending}
+          onSaveCheckoutSettings={async (settings) => {
+            setPending(true)
+            try {
+              await api.updateWalkthroughSettings(settings)
+              setState(await api.getState())
+            } finally {
+              setPending(false)
+            }
+          }}
         />
       ) : (
         <Walkthrough
@@ -140,7 +148,7 @@ export function App() {
           busy={pending}
           onStart={startSession}
           onResume={resumeSession}
-          onManageIntegrations={() => void navigate('basic')}
+          onManageIntegrations={() => void navigate('settings')}
           onReload={() => api.reloadConfig()}
         />
       )}

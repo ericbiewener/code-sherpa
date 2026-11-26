@@ -13,9 +13,19 @@ pnpm dev
 
 Development watches the renderer, main process, and preload bridge. Main-process changes restart Electron; preload changes reload its window. Restart `pnpm dev` once after changing the dev command itself.
 
-The home screen starts a **PR Walkthrough**. Enter a PR URL, choose saved agent settings, and click **Start walkthrough**. A new session automatically sends the guidelines from `src/renderer/src/initial-prompt.md`, followed by `Fetch the full PR diff, title, and body for this URL: <url>. Summarize the changeset.` The guidelines are bundled into the app at build time. Once the agent responds, continue asking questions in the conversation. **Walkthroughs** returns to the form and your **Recent walkthroughs**. Click **Resume** to reopen a saved transcript and continue with the same agent conversation, including after restarting the app. The initial prompt is only sent when creating a new walkthrough.
+Enter a GitHub PR URL, select an agent and click **Start walkthrough**. Code Sherpa uses your authenticated `gh` CLI and Git to create a local review workspace under Electron’s `userData/walkthroughs`. It keeps the PR head and its merge base pinned for the session, including after restarts.
 
-The hamburger menu opens **Basic Agent Session**, where you manage integrations and start regular conversations. You can also use **Manage integrations** on the walkthrough form. Click **Add integration**, choose **Codex**, **Claude Code**, or **Pi**, then configure that integration:
+Each step pairs explanations with excerpts or diffs. Use **Open in VS Code** beside the PR title to open the checkout directory, or the editor icon on a reference to open that revision and line. Ask questions or discuss a proposed fix in the composer. **Next step** asks the same agent to choose a topic using the discussion so far. The step selector revisits earlier steps, and **Recent walkthroughs** reopens a saved review.
+
+Open **Settings → Checkout settings** from the hamburger menu to set a checkout directory, worktree naming convention, and repository search depth. An absolute path or `~/path` is supported. Leaving the directory blank keeps checkouts in app storage.
+
+Discovery runs entirely in application code before the agent starts. It checks remembered and expected locations first, then scans immediate subdirectories by default. Increase the search depth (up to four levels) for organization folders. It recognizes renamed repositories and `.git` files, verifies repository remotes (including the PR's fork), and uses Git's worktree registry to find linked checkouts even outside the search directory. It stops descending at repositories and skips hidden and common dependency/build directories.
+
+The app reuses a clean checkout at the PR's exact head commit, preferring the requested branch when several checkouts match. Dirty or stale checkouts are left intact. Otherwise, it creates a detached worktree in the configured directory; if no repository was found, it first creates a backing bare clone in app storage. New worktrees default to `{repo}.{branch}`. Templates support `{repo}`, `{branch}`, `{owner}`, and `{pr}`; unsafe branch characters such as `/` become `-`, and occupied paths receive `-2`, `-3`, etc. Existing checkouts retain their names.
+
+Review metadata and the merge-base checkout remain in app storage. Borrowed checkouts are never removed during preparation cleanup. Before each agent turn or code-reference editor link, the app verifies that the reused checkout still matches the pinned commit and is clean; if it changed, restore it or start a new walkthrough. The checkout directory link remains available to inspect local changes. Successful review worktrees remain available for saved sessions.
+
+The hamburger menu opens **Settings**, where you manage integrations and checkout settings. **Manage integrations** on the walkthrough form also opens this page. Click **Add integration**, choose **Codex**, **Claude Code**, or **Pi**, then configure that integration:
 
 - **Codex:** model, reasoning effort, approval policy, and sandbox access.
 - **Claude Code:** model, effort, permission mode, and maximum turns.
@@ -25,11 +35,11 @@ Unset options use the agent’s native defaults. Name is optional and defaults t
 
 Each integration also has an optional **Configuration directory** field: `CODEX_HOME` for Codex, `CLAUDE_CONFIG_DIR` for Claude Code, and `PI_CODING_AGENT_DIR` for Pi. Use an absolute path or `~/path`, without quotes. The app sets that variable only in the selected agent’s process environment; other sessions and the app’s environment are unaffected. Blank inherits the login shell’s value or the agent’s default (`~/.codex`, `~/.claude`, or `~/.pi/agent`). The directory is saved as `configDir` in the profile and copied into each new session for resuming.
 
-Use the pencil to edit settings; **Cancel** or **Escape** discards the edit. The copy button clones an integration and immediately opens the copy’s settings with its name selected. The copy is saved immediately; cancelling the form keeps the copy and discards only unsaved edits. The trash button deletes the saved profile. Click a profile to start a session. Multiple profiles can use the same integration with different settings. Each session stores a copy of its settings, so editing or deleting a profile affects only future sessions.
+Use the pencil to edit settings; **Cancel** or **Escape** discards the edit. The copy button clones an integration and immediately opens the copy’s settings with its name selected. The copy is saved immediately; cancelling the form keeps the copy and discards only unsaved edits. The trash button deletes the saved profile. Select a profile on the PR Walkthrough page to start a walkthrough. Multiple profiles can use the same integration with different settings. Each session stores a copy of its settings, so editing or deleting a profile affects only future sessions.
 
-Install and sign in to the CLI in your terminal first. Code Sherpa uses its existing authentication and your login shell's environment. A session starts in the directory you launched the development app from, or your home directory in the packaged app.
+Install and sign in to the CLI in your terminal first. Code Sherpa uses its existing authentication and your login shell's environment.
 
-Chat supports streamed Markdown, tool activity, approvals, questions, and stopping a turn. Enter sends; Shift+Enter adds a line. **Walkthroughs**, **Integrations**, and the hamburger menu change views while agents continue working in the background. Recent sessions show whether an agent is working, ready, or needs input; reopen one to see its latest messages and answer pending questions. Unsent drafts are preserved while navigating. Use **Stop** to interrupt a turn explicitly. Quitting the app stops its agent processes; saved sessions reconnect using their native session IDs when you send the next message after reopening.
+Chat supports streamed Markdown, tool activity, approvals, questions, and stopping a turn. Enter sends; Shift+Enter adds a line. **Walkthroughs** and the hamburger menu change views while agents continue working in the background. Recent walkthroughs show whether an agent is working, ready, or needs input; reopen one to see its latest messages and answer pending questions. Unsent drafts are preserved while navigating. Use **Stop** to interrupt a turn explicitly. Quitting the app stops its agent processes; saved sessions reconnect using their native session IDs when you send the next message after reopening.
 
 ## Config
 
@@ -44,6 +54,11 @@ The file lives outside the installation and Electron’s app data, so it survive
 ```json
 {
   "version": 2,
+  "walkthrough": {
+    "checkoutDirectory": "~/Repos",
+    "worktreeNameTemplate": "{repo}.{branch}",
+    "searchDepth": 1
+  },
   "profiles": [
     {
       "id": "work",
@@ -64,7 +79,7 @@ The app generates profile IDs. `harness` must be `codex`, `claude`, or `pi`, and
 
 Version 1 command profiles are converted when read, and version 2 is written on the next settings save. Supported legacy model and permission flags become explicit form values. Unsupported flags and unknown integrations retain the original command and show a review notice; edit and save the profile before launching it. Shell command parsing exists only in this compatibility reader. Saved legacy sessions retain their transcript and native session ID. If their old command needs review, open the session and choose reviewed settings for the same integration before continuing.
 
-`XDG_CONFIG_HOME` overrides `~/.config`. `SHERPA_CONFIG_FILE` can specify an absolute config filename. Conversation transcripts are stored separately in Electron’s `userData` directory. Saved PR walkthroughs appear on the walkthrough page, and basic sessions appear under **Recent sessions**. Existing walkthroughs from older versions are recognized from their initial prompt. `SHERPA_DATA_DIR` overrides that directory for testing.
+`XDG_CONFIG_HOME` overrides `~/.config`. `SHERPA_CONFIG_FILE` can specify an absolute config filename. Conversation transcripts are stored separately in Electron’s `userData` directory. Saved PR walkthroughs appear on the walkthrough page. Older standalone conversation transcripts remain stored, but are no longer shown in the app. Existing walkthroughs from older versions are recognized from their initial prompt. `SHERPA_DATA_DIR` overrides that directory for testing.
 
 Codex launches `codex app-server --listen stdio://` and receives model, approval, sandbox, and reasoning settings through JSON-RPC. Claude receives settings through the official Agent SDK, including the required bypass-permissions opt-in when that mode is selected. Pi launches with app-generated RPC, model, provider, and thinking arguments. Native session IDs are used to resume conversations. The app never interprets a new profile as a shell command.
 
@@ -78,6 +93,8 @@ pnpm package        # Unsigned application bundle in release/
 ```
 
 Tests use local protocol fixtures, including the real Claude SDK talking to a fixture CLI, and make no model requests. Electron tests require a graphical desktop. `pnpm test:clis` checks initialization against installed CLIs without sending prompts. Authenticated model generation has not been tested.
+
+Playwright runs keep the app window hidden and unable to take focus by default. Screenshots and UI interactions still work in the background. To show the app for debugging, run `SHERPA_E2E_BACKGROUND=0 pnpm test:e2e`.
 
 ## Implementation
 

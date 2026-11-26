@@ -322,23 +322,28 @@ svg {
   color: var(--accent);
 }
 
-.commands-page {
+.settings-page {
   width: min(640px, 100% - 48px);
   margin: 36px auto;
   overflow-y: auto;
   padding: 4px;
 }
-.commands-heading {
+.settings-page > h1 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  margin: 0 0 28px;
+}
+.settings-section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
-.commands-heading h1 {
-  font-size: 20px;
+.settings-section-heading h2 {
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.3px;
   margin: 0;
 }
 .command-list {
@@ -357,19 +362,15 @@ svg {
   align-items: center;
   gap: 4px;
 }
-.command-launch {
+.integration-summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 16px;
   text-align: left;
   flex: 1;
   min-width: 0;
   padding: 17px 12px;
-  background: transparent;
-  border-radius: 4px;
 }
-.command-launch:hover:not(:disabled),
 .command-action:hover:not(:disabled) {
   background: #ffffff06;
 }
@@ -802,6 +803,10 @@ svg {
   color: var(--muted);
   margin: 0;
 }
+.checkout-settings {
+  margin-top: 24px;
+  width: 100%;
+}
 .profile-error {
   padding: 0 16px 12px;
 }
@@ -827,4 +832,173 @@ svg {
 }
 .session-settings-recovery button {
   margin-top: 12px;
+}
+
+.guided-review .transcript-inner {
+  max-width: 1440px;
+}
+.guided-review .composer-area {
+  width: min(1200px, 100%);
+}
+.review-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 26px;
+  border-bottom: 1px solid var(--border);
+}
+.review-nav > div {
+  min-width: 0;
+  flex: 1;
+}
+.review-nav strong,
+.review-nav span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-nav span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.review-nav select {
+  min-width: 0;
+  max-width: 38%;
+}
+.review-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.checkout-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.checkout-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.review-step header {
+  margin-bottom: 20px;
+}
+.review-step header span {
+  color: var(--accent);
+  font-size: 13px;
+}
+.review-step h2 {
+  margin: 6px 0;
+}
+.review-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(0, 3fr);
+  gap: 24px;
+  align-items: start;
+  border-top: 1px solid var(--border);
+  padding: 20px 0;
+}
+.review-row.prose-only {
+  display: block;
+  max-width: 75ch;
+}
+.review-row .message-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reference-card {
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #111510;
+}
+.reference-card figcaption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #ffffff06;
+  font-size: 12px;
+}
+.reference-card figcaption code {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.reference-card figcaption button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+}
+.ref-revision {
+  color: var(--accent);
+  font-size: 10px;
+}
+.reference-card pre {
+  margin: 0;
+  padding: 8px 0;
+  overflow: auto;
+  max-height: 55vh;
+  font-size: 12px;
+  line-height: 1.6;
+  tab-size: 4;
+}
+.reference-card pre code {
+  display: block;
+  min-width: max-content;
+}
+.code-line {
+  display: block;
+  height: 1.6em;
+}
+.code-line.add {
+  background: #233824;
+}
+.code-line.remove {
+  background: #412725;
+}
+.code-line mark {
+  color: inherit;
+  background: #756029;
+}
+.line-number,
+.line-sign {
+  display: inline-block;
+  color: var(--muted);
+  user-select: none;
+  text-align: right;
+  width: 4em;
+  padding-right: 10px;
+}
+.line-sign {
+  width: 1.5em;
+}
+.reference-card p {
+  padding: 0 12px;
+  font-size: 13px;
+}
+.ref-error {
+  color: #eeaaa0;
+}
+@media (max-width: 760px) {
+  .review-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .review-nav {
+    flex-wrap: wrap;
+  }
+}
+.step-format-error {
+  margin: 12px 0;
+}
+.step-format-error pre {
+  overflow: auto;
+  max-height: 240px;
 }

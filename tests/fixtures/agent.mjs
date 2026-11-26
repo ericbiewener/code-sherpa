@@ -35,6 +35,50 @@ const result = (request, data = {}) =>
   )
 const notify = (method, params) => output({ method, params })
 
+function walkthroughReply(text) {
+  if (!process.env.SHERPA_FIXTURE_ORIGIN || !existsSync('changes.patch')) return
+  if (text === 'Explain the tests.') {
+    writeFileSync('.fixture-discussed-tests', '')
+    return JSON.stringify({
+      kind: 'answer',
+      title: 'Coverage today',
+      step: [
+        {
+          text: 'The shared caller uses this configuration.',
+          codeRefs: [{ path: 'usage.ts', startLine: 1, endLine: 1 }],
+        },
+      ],
+    })
+  }
+  if (text.startsWith('Choose and present one next')) {
+    return JSON.stringify({
+      title: existsSync('.fixture-discussed-tests') ? 'Test the fallback' : 'Read configuration',
+      step: [{ text: 'Verify the default.', codeRefs: [] }],
+    })
+  }
+  if (text.startsWith('Lead an interactive PR walkthrough')) {
+    return JSON.stringify({
+      title: 'Resolve configuration',
+      step: [
+        {
+          text: 'The default changes in one place.',
+          codeRefs: [
+            {
+              path: 'config.ts',
+              kind: 'diff',
+              startLine: 1,
+              endLine: 1,
+              highlight: { startLine: 1, startColumn: 7, endLine: 1, endColumn: 15 },
+            },
+            { path: 'usage.ts', commit: 'BASE', startLine: 1, endLine: 1 },
+          ],
+        },
+        { text: 'Callers share the same default.', codeRefs: [] },
+      ],
+    })
+  }
+}
+
 function finish(text) {
   if (claude) {
     const id = `claude-message-${Date.now()}`
@@ -204,7 +248,7 @@ createInterface({ input: process.stdin })
           })
           return
         }
-        finish('Hello from **Claude Code**. Your project is ready.')
+        finish(walkthroughReply(text) ?? 'Hello from **Claude Code**. Your project is ready.')
       }
       return
     }
@@ -330,7 +374,9 @@ createInterface({ input: process.stdin })
           })
         return
       }
-      finish(`Hello from **${pi ? 'Pi' : 'Codex'}**. Your project is ready.`)
+      finish(
+        walkthroughReply(text) ?? `Hello from **${pi ? 'Pi' : 'Codex'}**. Your project is ready.`,
+      )
       return
     }
     if (method === 'echo')

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
-import { isAbsolute } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type {
   AgentAdapter,
   AgentEvent,
@@ -12,12 +12,23 @@ import type {
   Session,
 } from '../shared/types'
 import { agentSettingsSchema } from '../shared/validation'
+import { type CodeRef, parseStep, type Snapshot } from '../shared/walkthrough'
 import { createAdapter } from './agents'
 import type { AdapterOptions } from './agents/base'
 import { errorMessage } from './agents/transport'
 import { inspectProfiles, integrationEnvironment, resolveExecutable } from './integrations'
 import { migrateCommand } from './legacy-settings'
 import type { SessionStore } from './store'
+import {
+  checkoutEditorLink,
+  discardReview,
+  editorLink,
+  firstStepPrompt,
+  parsePullRequestUrl,
+  prepareReview,
+  readReference,
+  validateReviewCheckout,
+} from './walkthrough'
 
 interface Connection {
   adapter: AgentAdapter
@@ -95,7 +106,7 @@ export class SessionManager {
     this.changed()
   }
 
-  async create(input: NewSession): Promise<string> {
+  async create(input: NewSession, review?: { id: string; snapshot: Snapshot }): Promise<string> {
     if (!isAbsolute(input.cwd)) throw new Error('Choose an absolute project folder path')
     const cwd = await realpath(input.cwd)
     if (!(await stat(cwd)).isDirectory()) throw new Error('The project path must be a directory')
@@ -119,7 +130,8 @@ export class SessionManager {
       settings: this.profileSettings(profile),
       profileName: profile.name,
       cwd,
-      id: randomUUID(),
+      id: review?.id ?? randomUUID(),
+      snapshot: review?.snapshot,
       title: input.prUrl ?? (input.resumeId ? 'Resumed conversation' : 'New conversation'),
       prUrl: input.prUrl,
       status: 'starting',
@@ -133,7 +145,11 @@ export class SessionManager {
       // Sending owns initialization so the prompt waits for startup dialogs,
       // remains visible on failure, and is cancelled if the session is closed.
       session.status = 'idle'
-      void this.send(session.id, input.initialPrompt)
+      void this.send(
+        session.id,
+        input.initialPrompt,
+        review ? 'Start walkthrough of ' + input.prUrl : undefined,
+      )
       return session.id
     }
     this.changed()
@@ -154,6 +170,58 @@ export class SessionManager {
       this.fail(session, error)
     }
     return session.id
+  }
+
+  async createWalkthrough(input: NewSession & { prUrl: string }) {
+    const id = randomUUID()
+    const cwd = join(dirname(this.store.path), 'walkthroughs', id)
+    const pr = parsePullRequestUrl(input.prUrl)
+    const snapshot = await prepareReview(cwd, pr, this.env, this.config.walkthrough)
+    try {
+      return await this.create(
+        {
+          profileId: input.profileId,
+          cwd,
+          prUrl: pr.url,
+          initialPrompt: firstStepPrompt + '\nPR: ' + snapshot.title + '\n' + pr.url,
+        },
+        { id, snapshot },
+      )
+    } catch (error) {
+      await discardReview(cwd, snapshot, this.env)
+      throw error
+    }
+  }
+
+  nextStep(id: string) {
+    const session = this.get(id)
+    if (!session.snapshot) throw new Error('Open a guided walkthrough to continue.')
+    const steps = session.messages.filter((m) => m.step && m.step.kind !== 'answer')
+    const request = steps.length
+      ? 'Choose and present one next walkthrough step based on our entire discussion and the remaining PR changes. Use the walkthrough JSON format.'
+      : firstStepPrompt + '\nPR: ' + session.snapshot.title
+    return this.send(id, request, steps.length ? 'Continue walkthrough' : 'Present the first step')
+  }
+
+  private review(id: string) {
+    const session = this.get(id)
+    if (!session.snapshot) throw new Error('This session has no review checkout.')
+    return { root: session.cwd, snapshot: session.snapshot }
+  }
+
+  reference(id: string, ref: CodeRef) {
+    const { root, snapshot } = this.review(id)
+    return readReference(root, snapshot, ref, this.env)
+  }
+
+  async referenceLink(id: string, ref: CodeRef) {
+    const { root, snapshot } = this.review(id)
+    await validateReviewCheckout(snapshot, this.env)
+    return editorLink(root, ref)
+  }
+
+  checkoutLink(id: string) {
+    return checkoutEditorLink(this.review(id).root)
   }
 
   private profileSettings(profile: AppConfig['profiles'][number]) {
@@ -198,20 +266,26 @@ export class SessionManager {
     return connection
   }
 
-  async send(id: string, text: string) {
+  async send(id: string, text: string, label?: string) {
     const session = this.get(id)
     if (this.stopping.has(id) || ['running', 'waiting', 'starting'].includes(session.status))
       throw new Error('Wait for the current turn or stop it first')
     session.error = undefined
     session.status = 'starting'
     session.updatedAt = Date.now()
-    session.messages.push({ id: randomUUID(), role: 'user', text, createdAt: Date.now() })
+    session.messages.push({
+      id: randomUUID(),
+      role: 'user',
+      text: label ?? text,
+      createdAt: Date.now(),
+    })
     if (session.title === 'New conversation') session.title = text.replace(/\s+/g, ' ').slice(0, 70)
     this.changed()
     let connection: Connection | undefined
     try {
       connection = this.connect(session)
       await connection.ready
+      if (session.snapshot) await validateReviewCheckout(session.snapshot, this.env)
       // An interrupted startup or removed session must never launch a prompt.
       if (this.connections.get(id) !== connection || this.closing) return
       session.status = 'running'
@@ -235,6 +309,8 @@ export class SessionManager {
           event.message.role === 'tool'
             ? { ...event.message, text: limitOutput(event.message.text) }
             : event.message
+        if (session.snapshot && message.role === 'assistant' && message.state === 'complete')
+          message.step = parseStep(message.text)
         if (index === -1) session.messages.push(message)
         else
           session.messages[index] = {

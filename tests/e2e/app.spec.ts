@@ -1,4 +1,5 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test'
@@ -9,12 +10,26 @@ let directory: string
 let env: Record<string, string>
 const pageErrors: string[] = []
 
-async function launch(feature = 'Basic Agent Session') {
+async function launch(feature = 'Settings') {
   app = await _electron.launch({ args: [resolve('out/main/index.js')], env })
   page = await app.firstWindow()
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await expect(page.getByRole('heading', { name: 'PR Walkthrough' })).toBeVisible()
   if (feature !== 'PR Walkthrough') await navigate(feature)
+  await expectBackgroundWindow()
+}
+
+async function expectBackgroundWindow() {
+  if (env.SHERPA_E2E_BACKGROUND !== '1') return
+  expect(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().map((window) => ({
+        visible: window.isVisible(),
+        focused: window.isFocused(),
+        focusable: window.isFocusable(),
+      })),
+    ),
+  ).toEqual([{ visible: false, focused: false, focusable: false }])
 }
 
 async function navigate(feature: string) {
@@ -39,6 +54,7 @@ test.beforeEach(async () => {
     ...(process.env as Record<string, string>),
     PATH: `${bin}:${process.env.PATH}`,
     SHELL: shell,
+    SHERPA_E2E_BACKGROUND: process.env.SHERPA_E2E_BACKGROUND ?? '1',
     SHERPA_DATA_DIR: join(directory, 'data'),
     SHERPA_CONFIG_FILE: join(directory, 'config.json'),
     SHERPA_FIXTURE_ARGV: join(directory, 'argv.json'),
@@ -46,6 +62,33 @@ test.beforeEach(async () => {
     SHERPA_FIXTURE_TRACE: join(directory, 'trace.jsonl'),
     SHERPA_FIXTURE_COMPLETE: join(directory, 'complete'),
   }
+  const origin = join(directory, 'fixture-repo')
+  env.SHERPA_FIXTURE_ORIGIN = origin
+  await mkdir(origin)
+  const git = (...args: string[]) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@localhost',
+        '-c',
+        'commit.gpgsign=false',
+        ...args,
+      ],
+      { cwd: origin, stdio: 'pipe' },
+    )
+  git('init', '-b', 'main')
+  await writeFile(join(origin, 'config.ts'), 'const fallback = 0\n')
+  await writeFile(join(origin, 'usage.ts'), 'useConfig()\n')
+  git('add', '.')
+  git('commit', '-m', 'Base')
+  git('switch', '-c', 'feature')
+  await writeFile(join(origin, 'config.ts'), 'const fallback = 1\n')
+  git('commit', '-am', 'Update config')
+  for (const n of [42, 43, 5]) git('update-ref', 'refs/pull/' + n + '/head', 'HEAD')
+  await symlink(resolve('tests/fixtures/gh.mjs'), join(bin, 'gh'))
   await writeFile(
     env.SHERPA_CONFIG_FILE,
     JSON.stringify({
@@ -64,16 +107,25 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await app?.close()
-  await rm(directory, { recursive: true, force: true })
+  try {
+    await expectBackgroundWindow()
+  } finally {
+    await app?.close()
+    await rm(directory, { recursive: true, force: true })
+  }
   expect(pageErrors).toEqual([])
 })
 
-async function createSession(command: string) {
+async function createWalkthrough(name: string, pr = 42) {
+  const profile = (await getState()).profiles.find((profile) => profile.name === name)
+  if (!profile) throw new Error(`Unknown integration: ${name}`)
+  await navigate('PR Walkthrough')
   await page
-    .getByRole('list', { name: 'Saved integrations' })
-    .getByRole('button', { name: command, exact: true })
-    .click()
+    .getByLabel('PR URL', { exact: true })
+    .fill(`https://github.com/example/project/pull/${pr}`)
+  await page.getByLabel('Agent settings', { exact: true }).selectOption(profile.id)
+  await page.getByRole('button', { name: 'Start walkthrough', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
   await expect(page.locator('.status-badge')).toHaveText('Ready')
 }
 
@@ -131,55 +183,56 @@ for (const [command, name] of [
   ['claude', 'Claude Code'],
   ['pi', 'Pi'],
 ]) {
-  test(`PR walkthrough: sends the exact initial prompt through ${name} and resumes after navigation and restart`, async () => {
+  test(`PR walkthrough: presents code and continues through ${name} and resumes after navigation and restart`, async () => {
     await navigate('PR Walkthrough')
     const url = 'https://github.com/example/project/pull/42'
-    const guidelines = await readFile(resolve('src/renderer/src/initial-prompt.md'), 'utf8')
     await expect(page.getByLabel('Agent settings', { exact: true })).toHaveValue('codex')
     await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
     await page.getByLabel('PR URL', { exact: true }).fill(url)
     await page.getByLabel('Agent settings', { exact: true }).selectOption(command)
     await page.screenshot({ path: `test-results/walkthrough-${command}.png` })
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
-    await expect(
-      page.locator('.message.user').getByRole('heading', { name: 'Global guidelines' }),
-    ).toBeVisible()
-    await expect(page.locator('.message.user li code')).toHaveText('gh')
-    await expect(page.locator('.message.user .message-content')).toContainText(
-      `Fetch the full PR diff, title, and body for this URL: ${url}. Summarize the changeset.`,
+    await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+    await expect(page.locator('.code-line.remove')).toContainText('fallback = 0')
+    await expect(page.locator('.code-line.add mark')).toHaveText('fallback')
+    await expect(page.locator('.reference-card').nth(1)).toContainText('useConfig()')
+    for (const kind of ['add', 'remove', 'source']) {
+      const keyword = page.locator(`.code-line.${kind} .syntax-token`).first()
+      await expect(keyword).toHaveCSS(
+        'color',
+        kind === 'source' ? 'rgb(210, 168, 255)' : 'rgb(255, 123, 114)',
+      )
+    }
+    await expect(page.locator('.code-line.add mark .syntax-token')).toHaveCSS(
+      'color',
+      'rgb(121, 192, 255)',
     )
-    await expect(page.locator('.message.assistant')).toContainText(`Hello from ${name}`)
-    await expect(page.locator('.message.assistant .message-content strong')).toHaveText(name)
+    await expect(page.locator('.review-row')).toHaveCount(2)
+    if (command === 'codex') await page.screenshot({ path: 'test-results/walkthrough-step.png' })
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     const first = (await getState()).sessions[0]
     expect(first.harness).toBe(command)
-    expect(first.messages.filter((message) => message.role === 'user')).toHaveLength(1)
-    expect(first.messages.find((message) => message.role === 'user')?.text).toBe(
-      `${guidelines.trimEnd()}\n\nFetch the full PR diff, title, and body for this URL: ${url}. Summarize the changeset.`,
-    )
-    await navigate('Basic Agent Session')
-    await createSession('codex')
+    await navigate('Settings')
+    await expect(page.getByRole('heading', { name: 'Integrations', exact: true })).toBeVisible()
     await navigate('PR Walkthrough')
     let history = page.getByRole('list', { name: 'Saved walkthroughs' })
     await expect(history.getByRole('button')).toHaveCount(1)
     await history.getByRole('button').filter({ hasText: url }).click()
     await expect(page.locator('.message.assistant')).toHaveCount(1)
-    await expect(page.locator('.message.user')).toHaveCount(1)
     await send('Explain the tests.')
     await expect(page.locator('.message.assistant')).toHaveCount(2)
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     await expectNativeResume(command, first.resumeId, 0)
-    expect((await getState()).sessions).toHaveLength(2)
+    expect((await getState()).sessions).toHaveLength(1)
     await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'PR Walkthrough' })).toBeVisible()
     await page
       .getByLabel('PR URL', { exact: true })
       .fill('https://github.com/example/project/pull/43')
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
-    await expect(page.locator('.message.user')).toHaveCount(1)
-    await expect(page.locator('.message.user')).toContainText('/pull/43')
+    await expect(page.locator('.review-nav')).toContainText('/pull/43')
     const sessions = (await getState()).sessions
-    expect(sessions).toHaveLength(3)
+    expect(sessions).toHaveLength(2)
     expect(sessions[0].id).not.toBe(first.id)
     await app.close()
     await launch('PR Walkthrough')
@@ -187,20 +240,80 @@ for (const [command, name] of [
     await expect(history.getByRole('button')).toHaveCount(2)
     await page.screenshot({ path: `test-results/walkthrough-history-${command}.png` })
     await history.getByRole('button').filter({ hasText: url }).click()
-    await expect(page.locator('.message.user')).toHaveCount(2)
+    await expect(page.locator('.message.user')).toHaveCount(1)
     await expect(page.locator('.message.assistant')).toHaveCount(2)
-    await send('Continue after restarting.')
-    await expect(page.locator('.message.assistant')).toHaveCount(3)
+    await page.getByRole('button', { name: 'Next step' }).click()
+    await expect(page.getByRole('heading', { name: 'Test the fallback' })).toBeVisible()
+    await page.getByLabel('Walkthrough step').selectOption({ index: 0 })
+    await expect(page.getByText('Explain the tests.', { exact: true })).toBeVisible()
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     await expectNativeResume(command, first.resumeId, 1)
     const resumed = (await getState()).sessions
-    expect(resumed).toHaveLength(3)
+    expect(resumed).toHaveLength(2)
     expect(resumed.find((session) => session.id === first.id)).toMatchObject({
       prUrl: url,
       resumeId: first.resumeId,
     })
   })
 }
+
+test('walkthrough checkout settings persist, reuse an existing repo, and detect changes on resume', async () => {
+  const checkouts = join(directory, 'checkouts')
+  const borrowed = join(checkouts, 'renamed-project')
+  await mkdir(checkouts)
+  execFileSync('git', ['clone', env.SHERPA_FIXTURE_ORIGIN, borrowed], { stdio: 'pipe' })
+  execFileSync('git', [
+    '-C',
+    borrowed,
+    'remote',
+    'set-url',
+    'origin',
+    'git@github.com:example/project.git',
+  ])
+  await navigate('Settings')
+  await page.getByLabel('Checkout directory', { exact: true }).fill(checkouts)
+  await page.getByLabel('Worktree naming convention', { exact: true }).fill('{repo}-pr-{pr}')
+  await page.getByLabel('Repository search depth', { exact: true }).selectOption('2')
+  await page.getByRole('button', { name: 'Save checkout settings', exact: true }).click()
+  await expect(page.getByText('Checkout settings saved.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: 'test-results/checkout-settings.png' })
+  expect(JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).walkthrough).toEqual({
+    checkoutDirectory: checkouts,
+    worktreeNameTemplate: '{repo}-pr-{pr}',
+    searchDepth: 2,
+  })
+  await navigate('PR Walkthrough')
+  await page
+    .getByLabel('PR URL', { exact: true })
+    .fill('https://github.com/example/project/pull/42')
+  await page.getByRole('button', { name: 'Start walkthrough', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  const session = (await getState()).sessions[0]
+  expect(session.snapshot?.checkout).toEqual({ path: await realpath(borrowed), owned: false })
+  await app.close()
+  await writeFile(join(borrowed, 'config.ts'), 'local changes\n')
+  await launch('Settings')
+  await expect(page.getByLabel('Checkout directory', { exact: true })).toHaveValue(checkouts)
+  await navigate('PR Walkthrough')
+  await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
+  await page.getByRole('button', { name: 'Next step', exact: true }).click()
+  await expect(page.getByText(/The review checkout has moved, changed commits/)).toBeVisible()
+  expect(await readFile(join(borrowed, 'config.ts'), 'utf8')).toBe('local changes\n')
+  const openedUrls = await app.evaluateHandle(() => [] as string[])
+  await app.evaluate(({ shell }, urls) => {
+    shell.openExternal = async (url) => {
+      urls.push(url)
+    }
+  }, openedUrls)
+  await page.getByRole('button', { name: 'Open checkout in VS Code', exact: true }).click()
+  await expect
+    .poll(() => openedUrls.jsonValue())
+    .toEqual([
+      `vscode://file${(await realpath(borrowed)).split('/').map(encodeURIComponent).join('/')}/`,
+    ])
+  await page.locator('.review-nav').screenshot({ path: 'test-results/checkout-editor-link.png' })
+})
 
 test('walkthrough validates URLs, supports empty configs, and uses newly configured commands', async () => {
   await app.close()
@@ -221,9 +334,11 @@ test('walkthrough validates URLs, supports empty configs, and uses newly configu
   await page.getByRole('button', { name: 'Start walkthrough' }).click()
   await expect(page.getByRole('alert')).toContainText('HTTP or HTTPS')
   expect((await getState()).sessions).toHaveLength(0)
-  await page.getByLabel('PR URL', { exact: true }).fill('https://git.example.com/team/repo/pull/5')
+  const canonical = 'https://git.example.com/team/repo/pull/5'
+  await page.getByLabel('PR URL', { exact: true }).fill(`${canonical}/files#diff-21153a83`)
   await page.getByRole('button', { name: 'Start walkthrough' }).click()
-  await expect(page.locator('.message.assistant')).toContainText('Hello from Pi')
+  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+  expect((await getState()).sessions[0].prUrl).toBe(canonical)
   expect(JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).profiles[0].harness).toBe('pi')
   await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
   await expect(page.getByLabel('Agent type')).toHaveCount(0)
@@ -250,17 +365,17 @@ for (const command of ['codex', 'claude', 'pi']) {
     await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     const history = page.getByRole('list', { name: 'Saved walkthroughs' })
     await expect(history).toContainText('Working')
-    await history.getByRole('button').click()
+    await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await expect(page.locator('.status-badge')).toHaveText('Working')
     await expect(page.getByLabel('Message your agent')).toHaveValue('Check this later.')
-    await navigate('Basic Agent Session')
+    await navigate('Settings')
     expect((await getState()).sessions.find((session) => session.id === original.id)?.status).toBe(
       'running',
     )
-    await createSession('codex')
-    await expect(page.locator('.message')).toHaveCount(0)
+    await createWalkthrough('codex', 43)
+    await expect(page.locator('.message.assistant')).toHaveCount(1)
     await navigate('PR Walkthrough')
-    await history.getByRole('button').click()
+    await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await expect(page.locator('.status-badge')).toHaveText('Working')
     await expect(page.getByText('Turn stopped.')).toHaveCount(0)
     await expect(page.getByLabel('Message your agent')).toHaveValue('Check this later.')
@@ -270,7 +385,7 @@ for (const command of ['codex', 'claude', 'pi']) {
 
     await send('background')
     await expect(page.locator('.status-badge')).toHaveText('Working')
-    await navigate('Basic Agent Session')
+    await navigate('Settings')
     await writeFile(env.SHERPA_FIXTURE_COMPLETE, 'finish')
     await expect
       .poll(
@@ -280,7 +395,7 @@ for (const command of ['codex', 'claude', 'pi']) {
       .toBe('idle')
     await navigate('PR Walkthrough')
     await expect(history).toContainText('Ready')
-    await history.getByRole('button').click()
+    await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await expect(page.locator('.message.assistant').last()).toHaveText(
       /Finished while you were away\./,
     )
@@ -290,7 +405,7 @@ for (const command of ['codex', 'claude', 'pi']) {
     await expect(page.locator('.status-badge')).toHaveText('Needs input')
     await navigate('PR Walkthrough')
     await expect(history).toContainText('Needs input')
-    await history.getByRole('button').click()
+    await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await page.getByRole('button', { name: 'Allow once' }).click()
     await expect(page.locator('.message.assistant').last()).toContainText('Approved by you.')
     await expect(page.locator('.status-badge')).toHaveText('Ready')
@@ -310,11 +425,58 @@ test('walkthrough exposes config errors and recovers after retry', async () => {
   await expect(page.getByLabel('Agent settings', { exact: true })).toHaveValue('codex')
 })
 
+test('settings manages integrations without launching or listing standalone sessions', async () => {
+  await createWalkthrough('codex')
+  await app.close()
+  const path = join(env.SHERPA_DATA_DIR, 'sessions.json')
+  const data = JSON.parse(await readFile(path, 'utf8'))
+  data.sessions.push({
+    ...data.sessions[0],
+    id: 'legacy-basic',
+    title: 'Older standalone conversation',
+    prUrl: undefined,
+    snapshot: undefined,
+    resumeId: undefined,
+    messages: [],
+  })
+  await writeFile(path, JSON.stringify(data))
+  await launch('Settings')
+  await expect(page.getByRole('heading', { name: 'Integrations', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Checkout settings', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'codex', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Recent sessions' })).toHaveCount(0)
+  await expect(page.getByText('Older standalone conversation')).toHaveCount(0)
+  await expect(page.getByLabel('Message your agent')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Navigation menu' }).click()
+  await expect(page.getByRole('navigation', { name: 'Features' }).getByRole('button')).toHaveText([
+    'PR Walkthrough',
+    'Settings',
+  ])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Clone codex', exact: true }).click()
+  await expect(page.getByLabel('Name', { exact: true })).toBeFocused()
+  await page.getByLabel('Name', { exact: true }).fill('Review agent')
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click()
+  expect((await getState()).sessions).toHaveLength(2)
+  await page.screenshot({ path: 'test-results/settings.png' })
+  await navigate('PR Walkthrough')
+  await expect(
+    page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button'),
+  ).toHaveCount(1)
+  await expect(page.getByText('Older standalone conversation')).toHaveCount(0)
+  await page.getByLabel('Agent settings').selectOption({ label: 'Review agent · Codex' })
+  await expect(page.getByLabel('Agent settings').locator('option:checked')).toHaveText(
+    'Review agent · Codex',
+  )
+  await page.getByRole('button', { name: 'Manage integrations' }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+})
+
 test('creates integration-specific settings and preserves them across fresh installations', async () => {
   await expect(page.locator('.command-label strong')).toHaveText(['codex', 'claude', 'pi'])
   await page.getByRole('button', { name: 'Add integration' }).click()
   await expect(page.getByRole('button', { name: 'Save settings' })).toBeDisabled()
-  await expect(page.getByRole('textbox')).toHaveCount(0)
+  await expect(page.locator('.integration-editor').getByRole('textbox')).toHaveCount(0)
   await page.getByLabel('Integration', { exact: true }).selectOption('pi')
   await page.getByLabel('Name', { exact: true }).fill('Pi Work')
   await page.getByLabel('Provider', { exact: true }).fill('openai')
@@ -334,12 +496,14 @@ test('creates integration-specific settings and preserves them across fresh inst
   await app.close()
   env.SHERPA_DATA_DIR = join(directory, 'fresh-install-data')
   await launch()
-  await createSession('Pi Work')
+  await createWalkthrough('Pi Work')
   await send('hello')
-  await expect(page.locator('.message.assistant')).toContainText('Hello from Pi')
+  await expect(page.locator('.message.assistant').last()).toContainText('Hello from Pi')
   expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ARGV, 'utf8'))).toEqual([
     '--mode',
     'rpc',
+    '--tools',
+    'read,grep,find,ls',
     '--provider',
     'openai',
     '--model',
@@ -384,9 +548,9 @@ test('cancels edits, validates Pi provider/model, and resets options when changi
     harness: 'claude',
     options: { model: 'sonnet', effort: 'high', permissionMode: 'acceptEdits', maxTurns: 8 },
   })
-  await createSession('Claude Work')
+  await createWalkthrough('Claude Work')
   await send('hello')
-  await expect(page.locator('.message.assistant')).toContainText('Hello from Claude Code')
+  await expect(page.locator('.message.assistant').last()).toContainText('Hello from Claude Code')
 })
 
 test('edits Codex settings and applies the selected permission policy', async () => {
@@ -400,8 +564,11 @@ test('edits Codex settings and applies the selected permission policy', async ()
   await page.getByRole('button', { name: 'Save settings' }).click()
   await app.close()
   await launch()
-  await createSession('Luna')
+  await createWalkthrough('Luna')
   await expect(page.locator('.conversation-command')).toHaveText('Luna')
+  expect((await getState()).sessions[0].settings?.options).toMatchObject({
+    sandbox: 'danger-full-access',
+  })
   const trace = (await readFile(env.SHERPA_FIXTURE_TRACE, 'utf8'))
     .trim()
     .split('\n')
@@ -409,7 +576,7 @@ test('edits Codex settings and applies the selected permission policy', async ()
   expect(trace.find((record) => record.method === 'thread/start').params).toMatchObject({
     model: 'test-model',
     approvalPolicy: 'never',
-    sandbox: 'danger-full-access',
+    sandbox: 'read-only',
     config: { model_reasoning_effort: 'medium' },
   })
   await send('approval')
@@ -432,7 +599,7 @@ test('deletes profiles including the default and final entry across restarts', a
   await expect(page.getByText('No integrations saved.', { exact: false })).toBeVisible()
   expect(JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).profiles).toEqual([])
   await addIntegration('codex')
-  await createSession('Codex')
+  await createWalkthrough('Codex')
 })
 
 test('migrates old profiles and requires review for unsupported command flags', async () => {
@@ -448,24 +615,31 @@ test('migrates old profiles and requires review for unsupported command flags', 
     }),
   )
   await launch()
-  await expect(page.getByRole('button', { name: 'Old Work', exact: true })).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Known', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Edit Old Work', exact: true })).toBeEnabled()
+  await navigate('PR Walkthrough')
+  await page
+    .getByLabel('PR URL', { exact: true })
+    .fill('https://github.com/example/project/pull/42')
+  await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
+  await page.getByLabel('Agent settings', { exact: true }).selectOption('known')
+  await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeEnabled()
+  await navigate('Settings')
   await page.getByRole('button', { name: 'Edit Old Work' }).click()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('example')
   await expect(page.getByText('Unsupported argument: --profile')).toBeVisible()
   await page.getByRole('button', { name: 'Save settings' }).click()
-  await createSession('Old Work')
+  await createWalkthrough('Old Work')
   await send('hello')
-  await expect(page.locator('.message.assistant')).toContainText('Hello from Codex')
+  await expect(page.locator('.message.assistant').last()).toContainText('Hello from Codex')
   const config = JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8'))
   expect(config.version).toBe(2)
   expect(config.profiles[0]).not.toHaveProperty('migration')
 })
 
-test('Codex: chat, tools, approvals, questions, cancellation, and back to commands', async () => {
-  await createSession('codex')
+test('Codex: chat, tools, approvals, questions, cancellation, and returning to walkthroughs', async () => {
+  await createWalkthrough('codex')
   await send('hello')
-  await expect(page.locator('.message.assistant')).toContainText('Hello from Codex')
+  await expect(page.locator('.message.assistant').last()).toContainText('Hello from Codex')
   await expect(page.locator('.status-badge')).toHaveText('Ready')
   await page.locator('.tool-message summary').first().click()
   await expect(page.locator('.tool-body')).toContainText('A project readme.')
@@ -493,16 +667,15 @@ test('Codex: chat, tools, approvals, questions, cancellation, and back to comman
     page.evaluate(() => window.sherpa?.createSession({ profileId: 'unknown', cwd: '/' })),
   ).rejects.toThrow()
   await send('wait')
-  await page.getByRole('button', { name: 'Integrations', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Basic Agent Session' })).toBeVisible()
+  await navigate('Settings')
   await expect.poll(async () => (await getState()).sessions[0].status).toBe('running')
-  await createSession('pi')
-  await expect(page.locator('.message')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Integrations', exact: true }).click()
+  await createWalkthrough('pi', 43)
+  await expect(page.locator('.message.assistant')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
   await page
-    .getByRole('list', { name: 'Saved sessions' })
+    .getByRole('list', { name: 'Saved walkthroughs' })
     .getByRole('button')
-    .filter({ hasText: 'hello' })
+    .filter({ hasText: '/pull/42' })
     .click()
   await expect(page.locator('.status-badge')).toHaveText('Working')
   await page.getByRole('button', { name: 'Stop turn' }).click()
@@ -514,9 +687,9 @@ for (const [command, name] of [
   ['claude', 'Claude Code'],
 ]) {
   test(`${name}: streaming and approvals through the selected command`, async () => {
-    await createSession(command)
+    await createWalkthrough(command)
     await send('hello')
-    await expect(page.locator('.message.assistant')).toContainText(`Hello from ${name}`)
+    await expect(page.locator('.message.assistant').last()).toContainText(`Hello from ${name}`)
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     await send('approval')
     await page.getByRole('button', { name: 'Allow once' }).click()
@@ -525,7 +698,7 @@ for (const [command, name] of [
 }
 
 test('recovers a legacy session with reviewed settings and retains its native conversation', async () => {
-  await createSession('codex')
+  await createWalkthrough('codex')
   await send('hello')
   await expect(page.locator('.status-badge')).toHaveText('Ready')
   const original = (await getState()).sessions[0]
@@ -535,8 +708,8 @@ test('recovers a legacy session with reviewed settings and retains its native co
   delete data.sessions[0].settings
   data.sessions[0].launchCommand = 'codex --profile old'
   await writeFile(path, JSON.stringify(data))
-  await launch()
-  await page.getByRole('list', { name: 'Saved sessions' }).getByRole('button').click()
+  await launch('PR Walkthrough')
+  await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
   await expect(
     page.getByText('This session’s old command needs review.', { exact: false }),
   ).toBeVisible()
@@ -544,7 +717,7 @@ test('recovers a legacy session with reviewed settings and retains its native co
   await page.getByRole('button', { name: 'Use these settings' }).click()
   await expect(page.getByLabel('Resume with settings', { exact: true })).toHaveCount(0)
   await send('continue')
-  await expect(page.locator('.message.assistant')).toHaveCount(2)
+  await expect(page.locator('.message.assistant')).toHaveCount(3)
   await expect(page.locator('.status-badge')).toHaveText('Ready')
   await expectNativeResume('codex', original.resumeId, 1)
   expect((await getState()).sessions[0].id).toBe(original.id)
@@ -560,14 +733,14 @@ for (const [harness, variable] of [
     await page.getByRole('button', { name: `Edit ${harness}`, exact: true }).click()
     await page.getByLabel(variable, { exact: true }).fill(configured)
     await page.getByRole('button', { name: 'Save settings' }).click()
-    await createSession(harness)
+    await createWalkthrough(harness)
     await send('original account')
-    await expect(page.locator('.message.assistant')).toHaveCount(1)
+    await expect(page.locator('.message.assistant')).toHaveCount(2)
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     const original = (await getState()).sessions[0]
     expect(original.settings?.configDir).toBe(configured)
     expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))[variable]).toBe(configured)
-    await page.getByRole('button', { name: 'Integrations', exact: true }).click()
+    await navigate('Settings')
     await page.getByRole('button', { name: `Edit ${harness}`, exact: true }).click()
     await expect(page.getByLabel(variable, { exact: true })).toHaveValue(configured)
     await page.getByLabel(variable, { exact: true }).fill('')
@@ -576,17 +749,17 @@ for (const [harness, variable] of [
       (await getState()).config.profiles.find((profile) => profile.id === harness),
     ).not.toHaveProperty('configDir')
     await app.close()
-    await launch()
-    await page.getByRole('list', { name: 'Saved sessions' }).getByRole('button').click()
+    await launch('PR Walkthrough')
+    await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
     await send('continue with original account')
-    await expect(page.locator('.message.assistant')).toHaveCount(2)
+    await expect(page.locator('.message.assistant')).toHaveCount(3)
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))[variable]).toBe(configured)
     expect((await getState()).sessions[0].resumeId).toBe(original.resumeId)
-    await page.getByRole('button', { name: 'Integrations', exact: true }).click()
-    await createSession(harness)
+    await navigate('Settings')
+    await createWalkthrough(harness)
     await send('inherited account')
-    await expect(page.locator('.message.assistant')).toHaveCount(1)
+    await expect(page.locator('.message.assistant')).toHaveCount(2)
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     const childEnv = JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))
     for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR'])

@@ -1,7 +1,6 @@
 import { ArrowRight, GitPullRequest, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import type { AppState, NewSession } from '../../shared/types'
-import initialPromptGuidelines from './initial-prompt.md?raw'
 import { SessionHistory } from './SessionHistory'
 import { agentNames, cleanError } from './ui'
 
@@ -44,7 +43,6 @@ export function Walkthrough({
         profileId: profile.id,
         cwd: state.defaultCwd,
         prUrl,
-        initialPrompt: `${initialPromptGuidelines.trimEnd()}\n\nFetch the full PR diff, title, and body for this URL: ${prUrl}. Summarize the changeset.`,
       })
     } catch (error) {
       setError(cleanError(error))
@@ -58,8 +56,8 @@ export function Walkthrough({
       </div>
       <h1>PR Walkthrough</h1>
       <p className="walkthrough-intro">
-        Understand a pull request with your agent. Start with a summary, then ask questions about
-        the changes.
+        Review a pull request with your agent, one step at a time. Ask about any change or open the
+        referenced code in VS Code.
       </p>
       {state.configError && (
         <div className="inline-error" role="alert">
@@ -138,7 +136,7 @@ export function Walkthrough({
             disabled={busy || !url.trim() || !profile || !!state.configError || !!profile.error}
           >
             {busy ? <Loader2 size={16} className="spin" /> : <ArrowRight size={16} />}
-            {busy ? 'Starting…' : 'Start walkthrough'}
+            {busy ? 'Preparing checkout…' : 'Start walkthrough'}
           </button>
         </div>
       </form>

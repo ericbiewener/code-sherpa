@@ -1,3 +1,4 @@
+import type { CodeLine, CodeRef, Snapshot, WalkthroughStep } from './walkthrough'
 export const harnesses = ['codex', 'claude', 'pi'] as const
 export type Harness = (typeof harnesses)[number]
 export const agentNames = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' }
@@ -40,6 +41,7 @@ export interface SettingsMigration {
 export type SessionStatus = 'idle' | 'starting' | 'running' | 'waiting' | 'error'
 
 export interface TranscriptItem {
+  step?: WalkthroughStep
   id: string
   role: 'user' | 'assistant' | 'tool' | 'notice'
   text: string
@@ -74,6 +76,7 @@ export interface InteractionReply {
 }
 
 export interface Session {
+  snapshot?: Snapshot
   id: string
   harness: Harness
   launchCommand?: string
@@ -111,10 +114,17 @@ export interface NewSession {
 
 export type AgentProfile = AgentSettings & { id: string; migration?: SettingsMigration }
 
+export interface WalkthroughSettings {
+  checkoutDirectory?: string
+  worktreeNameTemplate?: string
+  searchDepth?: number
+}
+
 export interface AppConfig {
   version: 2
   defaultProfileId?: string
   profiles: AgentProfile[]
+  walkthrough?: WalkthroughSettings
 }
 
 export type ProfileInfo = AgentProfile & {
@@ -138,6 +148,7 @@ export interface SherpaAPI {
   cloneProfile(id: string): Promise<string>
   updateProfile(id: string, settings: AgentSettings): Promise<void>
   deleteProfile(id: string): Promise<void>
+  updateWalkthroughSettings(settings: WalkthroughSettings): Promise<void>
   reloadConfig(): Promise<void>
   createSession(input: NewSession): Promise<string>
   closeSession(id: string): Promise<void>
@@ -145,6 +156,10 @@ export interface SherpaAPI {
   sendMessage(id: string, text: string): Promise<void>
   interrupt(id: string): Promise<void>
   respond(id: string, interactionId: string, reply: InteractionReply): Promise<void>
+  readReference(id: string, ref: CodeRef): Promise<CodeLine[]>
+  openReference(id: string, ref: CodeRef): Promise<void>
+  openCheckout(id: string): Promise<void>
+  nextStep(id: string): Promise<void>
   openExternal(url: string): Promise<void>
   onState(callback: (state: AppState) => void): () => void
 }

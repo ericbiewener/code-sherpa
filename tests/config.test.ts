@@ -5,7 +5,11 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { ConfigStore, configFilePath, defaultConfig } from '../src/main/config'
 import { inspectProfiles, resolveExecutable } from '../src/main/integrations'
 import { migrateCommand, readConfig } from '../src/main/legacy-settings'
-import { agentSettingsSchema, configSchema } from '../src/shared/validation'
+import {
+  agentSettingsSchema,
+  configSchema,
+  walkthroughSettingsSchema,
+} from '../src/shared/validation'
 
 const codex = { name: 'Work', harness: 'codex' as const, options: { model: 'test-model' } }
 const legacyConfig = {
@@ -52,6 +56,35 @@ it('persists structured settings and defaults an empty name to the selected inte
   })
   expect(await new ConfigStore(store.path).load()).toEqual(config)
   expect(await readFile(store.path, 'utf8')).not.toContain('command')
+})
+
+it('saves checkout preferences independently of integration profiles', async () => {
+  const store = new ConfigStore(join(directory, 'config.json'))
+  await store.load()
+  await store.addProfile(codex)
+  const settings = {
+    checkoutDirectory: '~/Repos',
+    worktreeNameTemplate: '{owner}.{repo}.{branch}',
+    searchDepth: 2,
+  }
+  await store.updateWalkthroughSettings(settings)
+  await store.addProfile({ name: 'Pi', harness: 'pi', options: {} })
+  const saved = await new ConfigStore(store.path).load()
+  expect(saved.walkthrough).toEqual(settings)
+  expect(saved.profiles).toHaveLength(2)
+  await store.updateWalkthroughSettings({})
+  expect((await store.load()).walkthrough).toEqual({})
+})
+
+it.each([
+  { checkoutDirectory: 'relative/path' },
+  { worktreeNameTemplate: '../{repo}' },
+  { worktreeNameTemplate: '{unknown}' },
+  { worktreeNameTemplate: '{repo}/{branch}' },
+  { searchDepth: 0 },
+  { searchDepth: 5 },
+])('rejects invalid checkout settings: %j', (settings) => {
+  expect(walkthroughSettingsSchema.safeParse(settings).success).toBe(false)
 })
 
 it('migrates legacy commands without changing the source until the next save', async () => {

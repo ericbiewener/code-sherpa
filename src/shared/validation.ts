@@ -99,6 +99,25 @@ const profileSchema = z.discriminatedUnion('harness', [
   piSettings.extend(profileFields),
 ])
 const configFields = { defaultProfileId: text.max(120).optional() }
+export const walkthroughSettingsSchema = z
+  .object({
+    checkoutDirectory: singleLine
+      .max(4096)
+      .refine(
+        (value) => /^(?:\/|[A-Za-z]:[\\/]|\\\\|~(?:\/|$))/.test(value),
+        'Use an absolute checkout directory path or ~/path',
+      )
+      .optional(),
+    worktreeNameTemplate: singleLine
+      .max(120)
+      .refine((value) => {
+        const literal = value.replace(/\{(?:repo|branch|owner|pr)\}/g, '')
+        return !/[{}\\/:*?"<>|\p{Cc}]/u.test(literal) && !/^\.+$/.test(value)
+      }, 'Use a directory name with {repo}, {branch}, {owner}, or {pr}; paths are not allowed')
+      .optional(),
+    searchDepth: z.number().int().min(1).max(4).optional(),
+  })
+  .strict()
 function checkProfiles(
   config: { defaultProfileId?: string; profiles: { id: string }[] },
   context: z.RefinementCtx,
@@ -117,6 +136,7 @@ export const configSchema = z
     version: z.literal(2),
     ...configFields,
     profiles: z.array(profileSchema).max(50),
+    walkthrough: walkthroughSettingsSchema.optional(),
   })
   .strict()
   .superRefine(checkProfiles)

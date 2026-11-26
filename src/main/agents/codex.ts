@@ -32,6 +32,7 @@ export class CodexAdapter extends BaseAdapter {
     const params = {
       cwd: session.cwd,
       ...overrides,
+      ...(session.snapshot ? { sandbox: 'read-only' } : {}),
       ...(reasoningEffort ? { config: { model_reasoning_effort: reasoningEffort } } : {}),
     }
     const response = resumeId

@@ -85,6 +85,7 @@ export class ClaudeAdapter extends BaseAdapter {
         env,
         resume: this.resumeId,
         ...settings,
+        ...(session.snapshot ? { tools: ['Read', 'Grep', 'Glob', 'AskUserQuestion'] } : {}),
         ...(settings.permissionMode === 'bypassPermissions'
           ? { allowDangerouslySkipPermissions: true }
           : {}),
