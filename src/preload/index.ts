@@ -7,8 +7,8 @@ const api: SherpaAPI = {
   cloneProfile: (id) => ipcRenderer.invoke('sherpa:profile-clone', id),
   updateProfile: (id, settings) => ipcRenderer.invoke('sherpa:profile-update', id, settings),
   deleteProfile: (id) => ipcRenderer.invoke('sherpa:profile-delete', id),
-  updateWalkthroughSettings: (settings) =>
-    ipcRenderer.invoke('sherpa:walkthrough-settings', settings),
+  updateWalkthroughSettings: (settings, mode) =>
+    ipcRenderer.invoke('sherpa:walkthrough-settings', settings, mode),
   reloadConfig: () => ipcRenderer.invoke('sherpa:config-reload'),
   createSession: (input) => ipcRenderer.invoke('sherpa:create', input),
   configureSession: (id, profileId) =>

@@ -15,7 +15,7 @@ async function launch(feature = 'Settings') {
   page = await app.firstWindow()
   page.on('pageerror', (error) => pageErrors.push(error.message))
   await expect(page.getByRole('heading', { name: 'PR Walkthrough' })).toBeVisible()
-  if (feature !== 'PR Walkthrough') await navigate(feature)
+  if (feature === 'Settings') await openSettings()
   await expectBackgroundWindow()
 }
 
@@ -32,13 +32,14 @@ async function expectBackgroundWindow() {
   ).toEqual([{ visible: false, focused: false, focusable: false }])
 }
 
-async function navigate(feature: string) {
-  await page.getByRole('button', { name: 'Navigation menu' }).click()
-  await page
-    .getByRole('navigation', { name: 'Features' })
-    .getByRole('button', { name: feature, exact: true })
-    .click()
-  await expect(page.getByRole('heading', { name: feature, exact: true })).toBeVisible()
+async function openSettings() {
+  await page.getByRole('button', { name: 'Open settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+}
+
+async function closeSettings() {
+  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Open settings', exact: true })).toBeVisible()
 }
 
 test.beforeEach(async () => {
@@ -119,7 +120,9 @@ test.afterEach(async () => {
 async function createWalkthrough(name: string, pr = 42) {
   const profile = (await getState()).profiles.find((profile) => profile.name === name)
   if (!profile) throw new Error(`Unknown integration: ${name}`)
-  await navigate('PR Walkthrough')
+  await closeSettings()
+  const back = page.getByRole('button', { name: 'Walkthroughs', exact: true })
+  if (await back.isVisible()) await back.click()
   await page
     .getByLabel('PR URL', { exact: true })
     .fill(`https://github.com/example/project/pull/${pr}`)
@@ -184,7 +187,7 @@ for (const [command, name] of [
   ['pi', 'Pi'],
 ]) {
   test(`PR walkthrough: presents code and continues through ${name} and resumes after navigation and restart`, async () => {
-    await navigate('PR Walkthrough')
+    await closeSettings()
     const url = 'https://github.com/example/project/pull/42'
     await expect(page.getByLabel('Agent settings', { exact: true })).toHaveValue('codex')
     await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
@@ -212,12 +215,17 @@ for (const [command, name] of [
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     const first = (await getState()).sessions[0]
     expect(first.harness).toBe(command)
-    await navigate('Settings')
+    await openSettings()
     await expect(page.getByRole('heading', { name: 'Integrations', exact: true })).toBeVisible()
-    await navigate('PR Walkthrough')
+    await closeSettings()
+    await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+    await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     let history = page.getByRole('list', { name: 'Saved walkthroughs' })
     await expect(history.getByRole('button')).toHaveCount(1)
-    await history.getByRole('button').filter({ hasText: url }).click()
+    const savedWalkthrough = history.getByRole('button').filter({ hasText: url })
+    await expect(savedWalkthrough).not.toContainText(/\b(Ready|Resume)\b/)
+    await expect(savedWalkthrough).toBeEnabled()
+    await savedWalkthrough.press('Enter')
     await expect(page.locator('.message.assistant')).toHaveCount(1)
     await send('Explain the tests.')
     await expect(page.locator('.message.assistant')).toHaveCount(2)
@@ -270,19 +278,31 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
     'origin',
     'git@github.com:example/project.git',
   ])
-  await navigate('Settings')
-  await page.getByLabel('Checkout directory', { exact: true }).fill(checkouts)
-  await page.getByLabel('Worktree naming convention', { exact: true }).fill('{repo}-pr-{pr}')
-  await page.getByLabel('Repository search depth', { exact: true }).selectOption('2')
-  await page.getByRole('button', { name: 'Save checkout settings', exact: true }).click()
-  await expect(page.getByText('Checkout settings saved.', { exact: true })).toBeVisible()
-  await page.screenshot({ path: 'test-results/checkout-settings.png' })
-  expect(JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).walkthrough).toEqual({
+  const checkoutDirectory = page.getByLabel('Checkout directory', { exact: true })
+  const template = page.getByLabel('Worktree naming convention', { exact: true })
+  const depth = page.getByLabel('Repository search depth', { exact: true })
+  const savedSettings = async () =>
+    JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).walkthrough
+  await expect(page.getByRole('button', { name: 'Save checkout settings' })).toHaveCount(0)
+  await checkoutDirectory.fill('relative/path')
+  await checkoutDirectory.press('Tab')
+  await expect(page.getByRole('alert')).toContainText('Use an absolute checkout directory')
+  await depth.selectOption('2')
+  await expect.poll(savedSettings).toEqual({ searchDepth: 2 })
+
+  await checkoutDirectory.fill(checkouts)
+  expect(await savedSettings()).toEqual({ searchDepth: 2 })
+  await checkoutDirectory.press('Tab')
+  await expect(template).toBeFocused()
+  await expect.poll(savedSettings).toEqual({ checkoutDirectory: checkouts, searchDepth: 2 })
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await template.fill('{repo}-pr-{pr}')
+  await closeSettings()
+  await expect.poll(savedSettings).toEqual({
     checkoutDirectory: checkouts,
     worktreeNameTemplate: '{repo}-pr-{pr}',
     searchDepth: 2,
   })
-  await navigate('PR Walkthrough')
   await page
     .getByLabel('PR URL', { exact: true })
     .fill('https://github.com/example/project/pull/42')
@@ -295,7 +315,11 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   await writeFile(join(borrowed, 'config.ts'), 'local changes\n')
   await launch('Settings')
   await expect(page.getByLabel('Checkout directory', { exact: true })).toHaveValue(checkouts)
-  await navigate('PR Walkthrough')
+  await expect(page.getByLabel('Repository search depth', { exact: true })).toHaveValue('2')
+  await page.getByRole('region', { name: 'Checkout settings' }).screenshot({
+    path: 'test-results/checkout-settings.png',
+  })
+  await closeSettings()
   await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
   await page.getByRole('button', { name: 'Next step', exact: true }).click()
   await expect(page.getByText(/The review checkout has moved, changed commits/)).toBeVisible()
@@ -323,7 +347,7 @@ test('walkthrough validates URLs, supports empty configs, and uses newly configu
   await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
   await page.getByRole('button', { name: 'Manage integrations' }).click()
   await addIntegration('pi', 'Work', 'my-agent')
-  await navigate('PR Walkthrough')
+  await closeSettings()
   await expect(
     page.getByLabel('Agent settings', { exact: true }).locator('option:checked'),
   ).toHaveText('Work · Pi')
@@ -346,12 +370,7 @@ test('walkthrough validates URLs, supports empty configs, and uses newly configu
 
 for (const command of ['codex', 'claude', 'pi']) {
   test(`${command}: navigation preserves active walkthroughs, drafts, and pending approvals`, async () => {
-    await navigate('PR Walkthrough')
-    const menu = page.getByRole('button', { name: 'Navigation menu' })
-    await menu.click()
-    await page.keyboard.press('Escape')
-    await expect(menu).toBeFocused()
-    await expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await closeSettings()
     await page
       .getByLabel('PR URL', { exact: true })
       .fill('https://github.com/example/project/pull/42')
@@ -368,13 +387,13 @@ for (const command of ['codex', 'claude', 'pi']) {
     await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await expect(page.locator('.status-badge')).toHaveText('Working')
     await expect(page.getByLabel('Message your agent')).toHaveValue('Check this later.')
-    await navigate('Settings')
+    await openSettings()
     expect((await getState()).sessions.find((session) => session.id === original.id)?.status).toBe(
       'running',
     )
     await createWalkthrough('codex', 43)
     await expect(page.locator('.message.assistant')).toHaveCount(1)
-    await navigate('PR Walkthrough')
+    await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await expect(page.locator('.status-badge')).toHaveText('Working')
     await expect(page.getByText('Turn stopped.')).toHaveCount(0)
@@ -385,7 +404,7 @@ for (const command of ['codex', 'claude', 'pi']) {
 
     await send('background')
     await expect(page.locator('.status-badge')).toHaveText('Working')
-    await navigate('Settings')
+    await openSettings()
     await writeFile(env.SHERPA_FIXTURE_COMPLETE, 'finish')
     await expect
       .poll(
@@ -393,9 +412,8 @@ for (const command of ['codex', 'claude', 'pi']) {
           (await getState()).sessions.find((session) => session.id === original.id)?.status,
       )
       .toBe('idle')
-    await navigate('PR Walkthrough')
-    await expect(history).toContainText('Ready')
-    await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
+    await closeSettings()
+    await expect(page.locator('.status-badge')).toHaveText('Ready')
     await expect(page.locator('.message.assistant').last()).toHaveText(
       /Finished while you were away\./,
     )
@@ -403,7 +421,7 @@ for (const command of ['codex', 'claude', 'pi']) {
 
     await send('approval')
     await expect(page.locator('.status-badge')).toHaveText('Needs input')
-    await navigate('PR Walkthrough')
+    await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     await expect(history).toContainText('Needs input')
     await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await page.getByRole('button', { name: 'Allow once' }).click()
@@ -447,19 +465,13 @@ test('settings manages integrations without launching or listing standalone sess
   await expect(page.getByRole('heading', { name: 'Recent sessions' })).toHaveCount(0)
   await expect(page.getByText('Older standalone conversation')).toHaveCount(0)
   await expect(page.getByLabel('Message your agent')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Navigation menu' }).click()
-  await expect(page.getByRole('navigation', { name: 'Features' }).getByRole('button')).toHaveText([
-    'PR Walkthrough',
-    'Settings',
-  ])
-  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Clone codex', exact: true }).click()
   await expect(page.getByLabel('Name', { exact: true })).toBeFocused()
   await page.getByLabel('Name', { exact: true }).fill('Review agent')
   await page.getByRole('button', { name: 'Save settings', exact: true }).click()
   expect((await getState()).sessions).toHaveLength(2)
   await page.screenshot({ path: 'test-results/settings.png' })
-  await navigate('PR Walkthrough')
+  await closeSettings()
   await expect(
     page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button'),
   ).toHaveCount(1)
@@ -468,8 +480,15 @@ test('settings manages integrations without launching or listing standalone sess
   await expect(page.getByLabel('Agent settings').locator('option:checked')).toHaveText(
     'Review agent · Codex',
   )
+  const url = 'https://github.com/example/project/pull/43'
+  await page.getByLabel('PR URL', { exact: true }).fill(url)
   await page.getByRole('button', { name: 'Manage integrations' }).click()
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  await closeSettings()
+  await expect(page.getByLabel('PR URL', { exact: true })).toHaveValue(url)
+  await expect(page.getByLabel('Agent settings').locator('option:checked')).toHaveText(
+    'Review agent · Codex',
+  )
 })
 
 test('creates integration-specific settings and preserves them across fresh installations', async () => {
@@ -616,14 +635,14 @@ test('migrates old profiles and requires review for unsupported command flags', 
   )
   await launch()
   await expect(page.getByRole('button', { name: 'Edit Old Work', exact: true })).toBeEnabled()
-  await navigate('PR Walkthrough')
+  await closeSettings()
   await page
     .getByLabel('PR URL', { exact: true })
     .fill('https://github.com/example/project/pull/42')
   await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
   await page.getByLabel('Agent settings', { exact: true }).selectOption('known')
   await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeEnabled()
-  await navigate('Settings')
+  await openSettings()
   await page.getByRole('button', { name: 'Edit Old Work' }).click()
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('example')
   await expect(page.getByText('Unsupported argument: --profile')).toBeVisible()
@@ -667,7 +686,7 @@ test('Codex: chat, tools, approvals, questions, cancellation, and returning to w
     page.evaluate(() => window.sherpa?.createSession({ profileId: 'unknown', cwd: '/' })),
   ).rejects.toThrow()
   await send('wait')
-  await navigate('Settings')
+  await openSettings()
   await expect.poll(async () => (await getState()).sessions[0].status).toBe('running')
   await createWalkthrough('pi', 43)
   await expect(page.locator('.message.assistant')).toHaveCount(1)
@@ -740,7 +759,7 @@ for (const [harness, variable] of [
     const original = (await getState()).sessions[0]
     expect(original.settings?.configDir).toBe(configured)
     expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))[variable]).toBe(configured)
-    await navigate('Settings')
+    await openSettings()
     await page.getByRole('button', { name: `Edit ${harness}`, exact: true }).click()
     await expect(page.getByLabel(variable, { exact: true })).toHaveValue(configured)
     await page.getByLabel(variable, { exact: true }).fill('')
@@ -756,7 +775,7 @@ for (const [harness, variable] of [
     await expect(page.locator('.status-badge')).toHaveText('Ready')
     expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))[variable]).toBe(configured)
     expect((await getState()).sessions[0].resumeId).toBe(original.resumeId)
-    await navigate('Settings')
+    await openSettings()
     await createWalkthrough(harness)
     await send('inherited account')
     await expect(page.locator('.message.assistant')).toHaveCount(2)

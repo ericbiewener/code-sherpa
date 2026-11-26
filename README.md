@@ -17,7 +17,7 @@ Enter a GitHub PR URL, select an agent and click **Start walkthrough**. Code She
 
 Each step pairs explanations with excerpts or diffs. Use **Open in VS Code** beside the PR title to open the checkout directory, or the editor icon on a reference to open that revision and line. Ask questions or discuss a proposed fix in the composer. **Next step** asks the same agent to choose a topic using the discussion so far. The step selector revisits earlier steps, and **Recent walkthroughs** reopens a saved review.
 
-Open **Settings → Checkout settings** from the hamburger menu to set a checkout directory, worktree naming convention, and repository search depth. An absolute path or `~/path` is supported. Leaving the directory blank keeps checkouts in app storage.
+Click the gear in the upper right to open **Checkout settings**. The directory and worktree naming convention save when you leave each field. Search depth saves as soon as you select it. Use an absolute directory path or `~/path`, or leave it blank to keep checkouts in app storage.
 
 Discovery runs entirely in application code before the agent starts. It checks remembered and expected locations first, then scans immediate subdirectories by default. Increase the search depth (up to four levels) for organization folders. It recognizes renamed repositories and `.git` files, verifies repository remotes (including the PR's fork), and uses Git's worktree registry to find linked checkouts even outside the search directory. It stops descending at repositories and skips hidden and common dependency/build directories.
 
@@ -25,7 +25,7 @@ The app reuses a clean checkout at the PR's exact head commit, preferring the re
 
 Review metadata and the merge-base checkout remain in app storage. Borrowed checkouts are never removed during preparation cleanup. Before each agent turn or code-reference editor link, the app verifies that the reused checkout still matches the pinned commit and is clean; if it changed, restore it or start a new walkthrough. The checkout directory link remains available to inspect local changes. Successful review worktrees remain available for saved sessions.
 
-The hamburger menu opens **Settings**, where you manage integrations and checkout settings. **Manage integrations** on the walkthrough form also opens this page. Click **Add integration**, choose **Codex**, **Claude Code**, or **Pi**, then configure that integration:
+The gear opens **Settings**. Click the **X** in the same spot to return to your walkthrough. **Manage integrations** on the walkthrough form also opens Settings. Click **Add integration**, choose **Codex**, **Claude Code**, or **Pi**, then configure that integration:
 
 - **Codex:** model, reasoning effort, approval policy, and sandbox access.
 - **Claude Code:** model, effort, permission mode, and maximum turns.
@@ -39,7 +39,7 @@ Use the pencil to edit settings; **Cancel** or **Escape** discards the edit. The
 
 Install and sign in to the CLI in your terminal first. Code Sherpa uses its existing authentication and your login shell's environment.
 
-Chat supports streamed Markdown, tool activity, approvals, questions, and stopping a turn. Enter sends; Shift+Enter adds a line. **Walkthroughs** and the hamburger menu change views while agents continue working in the background. Recent walkthroughs show whether an agent is working, ready, or needs input; reopen one to see its latest messages and answer pending questions. Unsent drafts are preserved while navigating. Use **Stop** to interrupt a turn explicitly. Quitting the app stops its agent processes; saved sessions reconnect using their native session IDs when you send the next message after reopening.
+Chat supports streamed Markdown, tool activity, approvals, questions, and stopping a turn. Enter sends; Shift+Enter adds a line. Agents continue working while you view **Settings** or return to **Walkthroughs**. Recent walkthroughs show when an agent is working or needs input. Select a row to see its latest messages and answer pending questions. Unsent drafts are preserved while navigating. Use **Stop** to interrupt a turn explicitly. Quitting the app stops its agent processes; saved sessions reconnect using their native session IDs when you send the next message after reopening.
 
 ## Config
 

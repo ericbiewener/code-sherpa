@@ -1,4 +1,4 @@
-import { ArrowRight, GitPullRequest, MessageSquare } from 'lucide-react'
+import { GitPullRequest, MessageSquare } from 'lucide-react'
 import { useId } from 'react'
 import type { Session } from '../../shared/types'
 import { agentNames, statusLabels } from './ui'
@@ -43,14 +43,11 @@ export function SessionHistory({
                     </time>
                   </span>
                 </span>
-                <span className="session-resume-action">
+                {session.status !== 'idle' && (
                   <span className="session-history-status" data-status={session.status}>
                     {statusLabels[session.status]}
                   </span>
-                  <span className="session-resume-label">
-                    Resume <ArrowRight size={16} />
-                  </span>
-                </span>
+                )}
               </button>
             </li>
           )

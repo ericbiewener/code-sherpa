@@ -54,6 +54,21 @@ input,
 textarea {
   min-width: 0;
 }
+select {
+  appearance: none;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e3e7dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  background-position: right 12px center;
+  background-size: 16px;
+}
+@media (forced-colors: active) {
+  select {
+    appearance: auto;
+    background-image: none;
+  }
+}
 select option {
   background: var(--bg);
 }
@@ -152,50 +167,16 @@ svg {
 .app-name {
   font-weight: 600;
 }
-.feature-name {
+.settings-toggle {
   margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-}
-.navigation {
-  position: relative;
-}
-.navigation-toggle {
   padding: 7px;
   background: transparent;
   color: var(--muted);
 }
-.navigation-toggle:hover,
-.navigation-toggle[aria-expanded="true"] {
+.settings-toggle:hover,
+.settings-toggle[aria-expanded="true"] {
   background: #ffffff0e;
   color: var(--text);
-}
-.navigation-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  z-index: 10;
-  width: 240px;
-  padding: 6px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 8px 24px #00000040;
-}
-.navigation-menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 4px;
-  background: transparent;
-  text-align: left;
-}
-.navigation-menu button:hover,
-.navigation-menu button[aria-current="page"] {
-  background: #ffffff07;
-  color: var(--accent);
 }
 .walkthrough-page {
   width: min(560px, 100% - 48px);
@@ -300,19 +281,6 @@ svg {
   color: var(--muted);
   font-size: 12px;
 }
-.session-resume-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent);
-  font-size: 12px;
-}
-.session-resume-action {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
 .session-history-status {
   color: var(--muted);
   font-size: 11px;
@@ -356,6 +324,13 @@ svg {
 }
 .command-list > li:first-child {
   border-top: 1px solid var(--border);
+}
+.command-list > li:has(> .integration-editor) {
+  border-block: 0;
+}
+.command-list > li:has(+ li > .integration-editor),
+.command-list:has(+ .integration-editor) > li:last-child {
+  border-bottom: 0;
 }
 .command-row {
   display: flex;

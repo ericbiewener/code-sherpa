@@ -148,7 +148,10 @@ export interface SherpaAPI {
   cloneProfile(id: string): Promise<string>
   updateProfile(id: string, settings: AgentSettings): Promise<void>
   deleteProfile(id: string): Promise<void>
-  updateWalkthroughSettings(settings: WalkthroughSettings): Promise<void>
+  updateWalkthroughSettings(
+    settings: WalkthroughSettings,
+    mode?: 'merge' | 'replace',
+  ): Promise<void>
   reloadConfig(): Promise<void>
   createSession(input: NewSession): Promise<string>
   closeSession(id: string): Promise<void>

@@ -1,7 +1,46 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { WalkthroughSettings as Settings } from '../../shared/types'
 import { walkthroughSettingsSchema } from '../../shared/validation'
 import { cleanError } from './ui'
+
+type SaveChange = (change: Settings) => Promise<void>
+
+function useCheckoutField(key: keyof Settings, savedValue: string | number, onSave: SaveChange) {
+  const [draft, setDraft] = useState<{ value: string; error?: string }>()
+
+  async function save(value: string) {
+    const submitted = { value }
+    setDraft(submitted)
+    const result = walkthroughSettingsSchema.safeParse({
+      [key]: key === 'searchDepth' ? Number(value) : value.trim() || undefined,
+    })
+    let error: string | undefined
+    if (result.success) {
+      try {
+        await onSave(result.data)
+      } catch (cause) {
+        error = cleanError(cause)
+      }
+    } else {
+      error = result.error.issues[0].message
+    }
+    // A completed save should only clear the draft it submitted.
+    setDraft((current) => {
+      if (current !== submitted) return current
+      return error ? { value, error } : undefined
+    })
+  }
+
+  return {
+    value: draft?.value ?? savedValue,
+    error: draft?.error,
+    edit: (value: string) => setDraft({ value }),
+    saveOnBlur: () => {
+      if (draft) void save(draft.value)
+    },
+    save,
+  }
+}
 
 export function WalkthroughSettings({
   settings,
@@ -10,57 +49,31 @@ export function WalkthroughSettings({
 }: {
   settings?: Settings
   disabled: boolean
-  onSave: (settings: Settings) => Promise<void>
+  onSave: SaveChange
 }) {
-  const [directory, setDirectory] = useState(settings?.checkoutDirectory ?? '')
-  const [template, setTemplate] = useState(settings?.worktreeNameTemplate ?? '')
-  const [depth, setDepth] = useState(settings?.searchDepth ?? 1)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  useEffect(() => {
-    setDirectory(settings?.checkoutDirectory ?? '')
-    setTemplate(settings?.worktreeNameTemplate ?? '')
-    setDepth(settings?.searchDepth ?? 1)
-  }, [settings?.checkoutDirectory, settings?.worktreeNameTemplate, settings?.searchDepth])
-
-  async function save(event: React.FormEvent) {
-    event.preventDefault()
-    setError('')
-    setSaved(false)
-    const result = walkthroughSettingsSchema.safeParse({
-      checkoutDirectory: directory.trim() || undefined,
-      worktreeNameTemplate: template.trim() || undefined,
-      searchDepth: depth,
-    })
-    if (!result.success) {
-      setError(result.error.issues[0].message)
-      return
-    }
-    try {
-      await onSave(result.data)
-      setSaved(true)
-    } catch (error) {
-      setError(cleanError(error))
-    }
-  }
+  const directory = useCheckoutField('checkoutDirectory', settings?.checkoutDirectory ?? '', onSave)
+  const template = useCheckoutField(
+    'worktreeNameTemplate',
+    settings?.worktreeNameTemplate ?? '',
+    onSave,
+  )
+  const depth = useCheckoutField('searchDepth', settings?.searchDepth ?? 1, onSave)
 
   return (
     <section className="checkout-settings" aria-labelledby="checkout-settings-heading">
       <header className="settings-section-heading">
         <h2 id="checkout-settings-heading">Checkout settings</h2>
       </header>
-      <form
-        className="walkthrough-form"
-        onSubmit={(event) => void save(event)}
-        onChange={() => setSaved(false)}
-      >
+      <div className="walkthrough-form">
         <label>
           Checkout directory
           <input
             aria-label="Checkout directory"
             aria-describedby="checkout-directory-hint"
-            value={directory}
-            onChange={(event) => setDirectory(event.target.value)}
+            aria-invalid={!!directory.error}
+            value={directory.value}
+            onChange={(event) => directory.edit(event.target.value)}
+            onBlur={directory.saveOnBlur}
             placeholder="~/Repos"
             disabled={disabled}
             spellCheck={false}
@@ -69,14 +82,21 @@ export function WalkthroughSettings({
             Reuse a clean checkout at the PR commit, or create a worktree here. Leave blank to use
             app storage.
           </span>
+          {directory.error && (
+            <span className="inline-error" role="alert">
+              {directory.error}
+            </span>
+          )}
         </label>
         <label>
           Worktree naming convention
           <input
             aria-label="Worktree naming convention"
             aria-describedby="worktree-name-hint"
-            value={template}
-            onChange={(event) => setTemplate(event.target.value)}
+            aria-invalid={!!template.error}
+            value={template.value}
+            onChange={(event) => template.edit(event.target.value)}
+            onBlur={template.saveOnBlur}
             placeholder="{repo}.{branch}"
             disabled={disabled}
             spellCheck={false}
@@ -84,13 +104,18 @@ export function WalkthroughSettings({
           <span className="settings-hint" id="worktree-name-hint">
             Use {'{repo}'}, {'{branch}'}, {'{owner}'}, or {'{pr}'}. Branch slashes become hyphens.
           </span>
+          {template.error && (
+            <span className="inline-error" role="alert">
+              {template.error}
+            </span>
+          )}
         </label>
         <label>
           Repository search depth
           <select
             aria-label="Repository search depth"
-            value={depth}
-            onChange={(event) => setDepth(Number(event.target.value))}
+            value={depth.value}
+            onChange={(event) => void depth.save(event.target.value)}
             disabled={disabled}
           >
             <option value={1}>1 — immediate subdirectories</option>
@@ -98,23 +123,13 @@ export function WalkthroughSettings({
             <option value={3}>3 levels</option>
             <option value={4}>4 levels</option>
           </select>
+          {depth.error && (
+            <span className="inline-error" role="alert">
+              {depth.error}
+            </span>
+          )}
         </label>
-        {error && (
-          <p className="inline-error" role="alert">
-            {error}
-          </p>
-        )}
-        {saved && (
-          <p className="settings-hint" role="status">
-            Checkout settings saved.
-          </p>
-        )}
-        <div className="walkthrough-actions">
-          <button type="submit" className="secondary-button" disabled={disabled}>
-            Save checkout settings
-          </button>
-        </div>
-      </form>
+      </div>
     </section>
   )
 }

@@ -72,6 +72,15 @@ it('saves checkout preferences independently of integration profiles', async () 
   const saved = await new ConfigStore(store.path).load()
   expect(saved.walkthrough).toEqual(settings)
   expect(saved.profiles).toHaveLength(2)
+  const [, , refreshed] = await Promise.all([
+    store.updateWalkthroughSettings({ searchDepth: 3 }, 'merge'),
+    store.updateWalkthroughSettings({ checkoutDirectory: undefined }, 'merge'),
+    store.load(),
+  ])
+  expect(refreshed.walkthrough).toEqual({
+    worktreeNameTemplate: settings.worktreeNameTemplate,
+    searchDepth: 3,
+  })
   await store.updateWalkthroughSettings({})
   expect((await store.load()).walkthrough).toEqual({})
 })

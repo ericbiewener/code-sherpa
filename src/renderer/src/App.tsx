@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Activity, useCallback, useEffect, useState } from 'react'
 import type { AppState, NewSession } from '../../shared/types'
 import { Conversation } from './Conversation'
-import { type AppPage, Navigation } from './Navigation'
+import { Navigation } from './Navigation'
 import { Settings } from './Settings'
 import { cleanError } from './ui'
 import { Walkthrough } from './Walkthrough'
@@ -10,7 +10,7 @@ export function App() {
   const api = window.sherpa
   const [state, setState] = useState<AppState>()
   const [selected, setSelected] = useState<string | null>(null)
-  const [page, setPage] = useState<AppPage>('walkthrough')
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -45,13 +45,13 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (!api || selected) return
+    if (!api || (selected && !settingsOpen)) return
     const refresh = () => {
       void perform(() => api.reloadConfig())
     }
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
-  }, [selected, perform])
+  }, [selected, settingsOpen, perform])
 
   if (!api)
     return (
@@ -75,19 +75,19 @@ export function App() {
     }
   }
 
-  const navigate = async (nextPage: AppPage) => {
-    if (pending) return
+  const refreshConfig = async () => {
     setPending(true)
+    setError('')
     try {
-      await perform(async () => {
-        setSelected(null)
-        setError('')
-        setPage(nextPage)
-        await api.reloadConfig()
-      })
+      await perform(() => api.reloadConfig())
     } finally {
       setPending(false)
     }
+  }
+
+  const showSettings = (open: boolean) => {
+    setSettingsOpen(open)
+    void refreshConfig()
   }
 
   const resumeSession = (id: string) => {
@@ -99,7 +99,11 @@ export function App() {
   return (
     <main className="app-shell">
       <div className="window-drag" />
-      <Navigation page={page} disabled={pending} onNavigate={(page) => void navigate(page)} />
+      <Navigation
+        settingsOpen={settingsOpen}
+        disabled={pending}
+        onToggleSettings={() => showSettings(!settingsOpen)}
+      />
       {error && (
         <div className="inline-error" role="alert">
           {error}
@@ -113,43 +117,44 @@ export function App() {
           {state.storageError}
         </div>
       )}
-      {active ? (
-        <Conversation
-          key={active.id}
-          session={active}
-          profiles={state.profiles}
-          api={api}
-          draft={drafts[active.id] ?? ''}
-          onDraft={(text) => setDrafts((current) => ({ ...current, [active.id]: text }))}
-          perform={perform}
-          backLabel="Walkthroughs"
-          navigating={pending}
-          onBack={() => void navigate('walkthrough')}
-        />
-      ) : page === 'settings' ? (
+      <Activity mode={settingsOpen ? 'hidden' : 'visible'}>
+        {active ? (
+          <Conversation
+            key={active.id}
+            session={active}
+            profiles={state.profiles}
+            api={api}
+            draft={drafts[active.id] ?? ''}
+            onDraft={(text) => setDrafts((current) => ({ ...current, [active.id]: text }))}
+            perform={perform}
+            backLabel="Walkthroughs"
+            navigating={pending}
+            onBack={() => {
+              setSelected(null)
+              void refreshConfig()
+            }}
+          />
+        ) : (
+          <Walkthrough
+            state={state}
+            busy={pending}
+            onStart={startSession}
+            onResume={resumeSession}
+            onManageIntegrations={() => showSettings(true)}
+            onReload={() => api.reloadConfig()}
+          />
+        )}
+      </Activity>
+      {settingsOpen && (
         <Settings
           state={state}
           api={api}
           onState={setState}
           busy={pending}
-          onSaveCheckoutSettings={async (settings) => {
-            setPending(true)
-            try {
-              await api.updateWalkthroughSettings(settings)
-              setState(await api.getState())
-            } finally {
-              setPending(false)
-            }
+          onSaveCheckoutSettings={async (change) => {
+            await api.updateWalkthroughSettings(change, 'merge')
+            setState(await api.getState())
           }}
-        />
-      ) : (
-        <Walkthrough
-          state={state}
-          busy={pending}
-          onStart={startSession}
-          onResume={resumeSession}
-          onManageIntegrations={() => void navigate('settings')}
-          onReload={() => api.reloadConfig()}
         />
       )}
     </main>

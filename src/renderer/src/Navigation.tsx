@@ -1,83 +1,31 @@
-import { GitPullRequest, Menu, Settings } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-
-const pages = [
-  { id: 'walkthrough', label: 'PR Walkthrough', icon: GitPullRequest },
-  { id: 'settings', label: 'Settings', icon: Settings },
-] as const
-
-export type AppPage = (typeof pages)[number]['id']
+import { Settings, X } from 'lucide-react'
 
 export function Navigation({
-  page,
+  settingsOpen,
   disabled,
-  onNavigate,
+  onToggleSettings,
 }: {
-  page: AppPage
+  settingsOpen: boolean
   disabled: boolean
-  onNavigate: (page: AppPage) => void
+  onToggleSettings: () => void
 }) {
-  const [open, setOpen] = useState(false)
-  const container = useRef<HTMLDivElement>(null)
-  const toggle = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const dismiss = (event: PointerEvent) => {
-      if (!container.current?.contains(event.target as Node)) setOpen(false)
-    }
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-        toggle.current?.focus()
-      }
-    }
-    document.addEventListener('pointerdown', dismiss)
-    document.addEventListener('keydown', dismissOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', dismiss)
-      document.removeEventListener('keydown', dismissOnEscape)
-    }
-  }, [open])
+  const Icon = settingsOpen ? X : Settings
+  const label = settingsOpen ? 'Close settings' : 'Open settings'
 
   return (
     <header className="app-header">
-      <div className="navigation" ref={container}>
-        <button
-          ref={toggle}
-          type="button"
-          className="icon-button navigation-toggle"
-          aria-label="Navigation menu"
-          aria-expanded={open}
-          aria-controls="app-navigation"
-          disabled={disabled}
-          onClick={() => setOpen(!open)}
-        >
-          <Menu size={20} />
-        </button>
-        {open && (
-          <nav id="app-navigation" className="navigation-menu" aria-label="Features">
-            {pages.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                aria-current={page === id ? 'page' : undefined}
-                disabled={disabled}
-                onClick={() => {
-                  setOpen(false)
-                  toggle.current?.focus()
-                  onNavigate(id)
-                }}
-              >
-                <Icon size={17} />
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
-      </div>
       <span className="app-name">Code Sherpa</span>
-      <span className="feature-name">{pages.find((item) => item.id === page)?.label}</span>
+      <button
+        type="button"
+        className="icon-button settings-toggle"
+        aria-label={label}
+        title={label}
+        aria-expanded={settingsOpen}
+        disabled={disabled}
+        onClick={onToggleSettings}
+      >
+        <Icon size={20} aria-hidden="true" />
+      </button>
     </header>
   )
 }

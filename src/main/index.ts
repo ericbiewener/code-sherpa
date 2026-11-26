@@ -97,9 +97,12 @@ else {
           throw error
         }
       })
-      handle('sherpa:walkthrough-settings', async (input) => {
+      handle('sherpa:walkthrough-settings', async (input, mode) => {
         manager?.setConfig(
-          await configStore.updateWalkthroughSettings(walkthroughSettingsSchema.parse(input)),
+          await configStore.updateWalkthroughSettings(
+            walkthroughSettingsSchema.parse(input),
+            mode === 'merge' ? 'merge' : 'replace',
+          ),
         )
       })
       handle('sherpa:create', async (input) => {

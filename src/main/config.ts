@@ -38,7 +38,20 @@ export class ConfigStore {
   private lastRead: string | null | undefined
   constructor(readonly path: string) {}
 
-  async load(): Promise<AppConfig> {
+  private enqueue(action: () => Promise<AppConfig>): Promise<AppConfig> {
+    const result = this.mutations.then(action)
+    this.mutations = result.then(
+      () => {},
+      () => {},
+    )
+    return result
+  }
+
+  load(): Promise<AppConfig> {
+    return this.enqueue(() => this.read())
+  }
+
+  private async read(): Promise<AppConfig> {
     try {
       const text = await readFile(this.path, 'utf8')
       if (text.length > 1024 * 1024) throw new Error('Configuration exceeds 1 MB')
@@ -62,17 +75,12 @@ export class ConfigStore {
   }
 
   private update(change: (config: AppConfig) => void): Promise<AppConfig> {
-    const mutation = this.mutations
-      .catch(() => {})
-      .then(async () => {
-        const config = await this.load()
-        change(config)
-        await this.save(config)
-        return config
-      })
-    this.mutations = mutation.then(() => {})
-    void this.mutations.catch(() => {})
-    return mutation
+    return this.enqueue(async () => {
+      const config = await this.read()
+      change(config)
+      await this.save(config)
+      return config
+    })
   }
 
   addProfile(input: AgentSettings): Promise<AppConfig> {
@@ -121,10 +129,13 @@ export class ConfigStore {
     })
   }
 
-  updateWalkthroughSettings(input: WalkthroughSettings): Promise<AppConfig> {
+  updateWalkthroughSettings(
+    input: WalkthroughSettings,
+    mode: 'merge' | 'replace' = 'replace',
+  ): Promise<AppConfig> {
     const settings = walkthroughSettingsSchema.parse(input)
     return this.update((config) => {
-      config.walkthrough = settings
+      config.walkthrough = mode === 'merge' ? { ...config.walkthrough, ...settings } : settings
     })
   }
 
