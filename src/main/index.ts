@@ -173,8 +173,8 @@ function createWindow() {
     minHeight: 600,
     title: 'Code Sherpa',
     backgroundColor: '#151915',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 20, y: 20 },
+    frame: false,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(directory, '../preload/index.cjs'),
       sandbox: true,

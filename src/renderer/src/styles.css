@@ -33,6 +33,7 @@ button:disabled {
   opacity: 0.45;
   cursor: default;
 }
+a,
 button,
 input,
 textarea,
@@ -101,11 +102,6 @@ svg {
   flex-direction: column;
   height: 100%;
 }
-.window-drag {
-  height: 52px;
-  flex-shrink: 0;
-  -webkit-app-region: drag;
-}
 .boot-screen {
   display: grid;
   place-content: center;
@@ -161,19 +157,30 @@ svg {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px 24px 16px;
+  padding: 8px 24px;
   flex-shrink: 0;
+  -webkit-app-region: drag;
+  user-select: none;
 }
 .app-name {
   font-weight: 600;
 }
-.settings-toggle {
-  margin-left: auto;
+.app-header .icon-button {
+  flex: none;
   padding: 7px;
   background: transparent;
   color: var(--muted);
 }
-.settings-toggle:hover,
+.settings-toggle {
+  margin-left: auto;
+}
+.vscode-logo {
+  width: 18px;
+  height: 18px;
+  background-color: var(--accent);
+  mask: url("./assets/vscode.svg") center / contain no-repeat;
+}
+.app-header .icon-button:hover:not(:disabled),
 .settings-toggle[aria-expanded="true"] {
   background: #ffffff0e;
   color: var(--text);
@@ -395,19 +402,6 @@ svg {
   flex: 1;
   flex-direction: column;
   min-height: 0;
-}
-.conversation-header {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 8px 24px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.conversation-command {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .transcript-pane {
   position: relative;
@@ -893,46 +887,22 @@ svg {
   width: min(1200px, 100%);
 }
 .review-nav {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 26px;
   border-bottom: 1px solid var(--border);
 }
-.review-nav > div {
-  min-width: 0;
-  flex: 1;
-}
-.review-nav strong,
-.review-nav span {
-  display: block;
+.review-title,
+.review-url {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.review-nav span {
+.review-url {
   color: var(--muted);
   font-size: 12px;
+  text-decoration: none;
+  user-select: text;
 }
-.review-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-.checkout-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  background: transparent;
-  color: var(--accent);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.checkout-link:hover {
+.review-url:hover {
   text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .review-step header {
   margin-bottom: 20px;
@@ -1055,9 +1025,6 @@ svg {
   .review-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
-  }
-  .review-nav {
-    flex-wrap: wrap;
   }
 }
 .step-format-error {

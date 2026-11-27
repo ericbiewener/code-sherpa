@@ -98,10 +98,16 @@ export function App() {
 
   return (
     <main className="app-shell">
-      <div className="window-drag" />
       <Navigation
+        session={settingsOpen ? undefined : active}
         settingsOpen={settingsOpen}
         disabled={pending}
+        onBack={() => {
+          setSelected(null)
+          void refreshConfig()
+        }}
+        onOpenCheckout={(id) => void perform(() => api.openCheckout(id))}
+        onOpenPullRequest={(url) => void perform(() => api.openExternal(url))}
         onToggleSettings={() => showSettings(!settingsOpen)}
       />
       {error && (
@@ -127,12 +133,6 @@ export function App() {
             draft={drafts[active.id] ?? ''}
             onDraft={(text) => setDrafts((current) => ({ ...current, [active.id]: text }))}
             perform={perform}
-            backLabel="Walkthroughs"
-            navigating={pending}
-            onBack={() => {
-              setSelected(null)
-              void refreshConfig()
-            }}
           />
         ) : (
           <Walkthrough

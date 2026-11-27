@@ -1,11 +1,9 @@
 import {
-  ArrowLeft,
   ArrowUp,
   Check,
   ChevronDown,
   CircleHelp,
   FileCode2,
-  FolderOpen,
   Info,
   Loader2,
   ShieldCheck,
@@ -35,9 +33,6 @@ interface Props {
   draft: string
   onDraft: (text: string) => void
   perform: Perform
-  onBack: () => void
-  backLabel: string
-  navigating: boolean
 }
 
 function mostVisibleReference(transcript: HTMLElement) {
@@ -63,17 +58,7 @@ function mostVisibleReference(transcript: HTMLElement) {
   return location
 }
 
-export function Conversation({
-  session,
-  profiles,
-  api,
-  draft,
-  onDraft,
-  perform,
-  onBack,
-  backLabel,
-  navigating,
-}: Props) {
+export function Conversation({ session, profiles, api, draft, onDraft, perform }: Props) {
   const [sending, setSending] = useState(false)
   const [replacementProfile, setReplacementProfile] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
@@ -232,35 +217,6 @@ export function Conversation({
 
   return (
     <div className={session.snapshot ? 'conversation guided-review' : 'conversation'}>
-      <header className="conversation-header">
-        <button type="button" className="secondary-button" onClick={onBack} disabled={navigating}>
-          <ArrowLeft size={15} />
-          {backLabel}
-        </button>
-        <span className="conversation-command">
-          {session.settings?.name || session.profileName || agentNames[session.harness]}
-        </span>
-      </header>
-      {session.snapshot && (
-        <div className="review-nav">
-          <div>
-            <div className="review-heading">
-              <strong>{session.snapshot.title}</strong>
-              <button
-                type="button"
-                className="checkout-link"
-                aria-label="Open checkout in VS Code"
-                title="Open checkout directory in VS Code"
-                onClick={() => void perform(() => api.openCheckout(session.id))}
-              >
-                <FolderOpen size={14} />
-                Open in VS Code
-              </button>
-            </div>
-            <span>{session.prUrl}</span>
-          </div>
-        </div>
-      )}
       {session.settingsMigration && (
         <form
           className="session-settings-recovery"

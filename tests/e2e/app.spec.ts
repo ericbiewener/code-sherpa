@@ -563,13 +563,35 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
       urls.push(url)
     }
   }, openedUrls)
-  await page.getByRole('button', { name: 'Open checkout in VS Code', exact: true }).click()
+  const header = page.locator('.review-nav')
+  const editor = header.getByRole('button', { name: 'Open checkout in VS Code', exact: true })
+  await expect(editor).toHaveText('')
+  await editor.click()
+  const prUrl = 'https://github.com/example/project/pull/42'
+  const link = header.getByRole('link', { name: prUrl, exact: true })
+  await expect(link).toHaveAttribute('href', prUrl)
+  await expect(link).toHaveCSS('text-decoration-line', 'none')
+  await link.hover()
+  await expect(link).toHaveCSS('text-decoration-line', 'underline')
+  await link.click()
   await expect
     .poll(() => openedUrls.jsonValue())
     .toEqual([
       `vscode://file${(await realpath(borrowed)).split('/').map(encodeURIComponent).join('/')}/`,
+      prUrl,
     ])
-  await page.locator('.review-nav').screenshot({ path: 'test-results/checkout-editor-link.png' })
+  await header.screenshot({ path: 'test-results/checkout-editor-link.png' })
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setContentSize(640, 600),
+  )
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(640)
+  const centers = await header.locator(':scope > *').evaluateAll((items) =>
+    items.map((item) => {
+      const { y, height } = item.getBoundingClientRect()
+      return y + height / 2
+    }),
+  )
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1)
 })
 
 test('walkthrough validates URLs, supports empty configs, and uses newly configured commands', async () => {
@@ -611,7 +633,7 @@ for (const command of ['codex', 'claude', 'pi']) {
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const original = (await getState()).sessions[0]
-    const header = page.locator('.conversation-header')
+    const header = page.locator('.review-nav')
     await expect(header.getByText('Ready', { exact: true })).toHaveCount(0)
     await send('wait')
     await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible()
@@ -820,9 +842,12 @@ test('edits Codex settings and applies the selected permission policy', async ()
   await app.close()
   await launch()
   await createWalkthrough('Luna')
-  await expect(page.locator('.conversation-command')).toHaveText('Luna')
-  expect((await getState()).sessions[0].settings?.options).toMatchObject({
-    sandbox: 'danger-full-access',
+  const header = page.locator('.review-nav')
+  await expect(header.getByRole('button', { name: 'Walkthroughs' })).toHaveText('')
+  await expect(header).not.toContainText(/Luna|Code Sherpa|Walkthroughs/)
+  expect((await getState()).sessions[0].settings).toMatchObject({
+    name: 'Luna',
+    options: { sandbox: 'danger-full-access' },
   })
   const trace = (await readFile(env.SHERPA_FIXTURE_TRACE, 'utf8'))
     .trim()
