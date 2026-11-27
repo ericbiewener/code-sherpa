@@ -4,6 +4,7 @@ import type {
   SherpaAPI,
 } from '../../shared/types'
 import { Integrations } from './Integrations'
+import { ThemeSettings } from './ThemeSettings'
 import { WalkthroughSettings } from './WalkthroughSettings'
 
 export function Settings({
@@ -22,6 +23,14 @@ export function Settings({
   return (
     <section className="settings-page">
       <h1>Settings</h1>
+      <ThemeSettings
+        appearance={state.config.appearance}
+        disabled={busy || !!state.configError}
+        onChange={async (change) => {
+          await api.changeTheme(change)
+          onState(await api.getState())
+        }}
+      />
       <Integrations state={state} api={api} onState={onState} disabled={busy} />
       <WalkthroughSettings
         settings={state.config.walkthrough}

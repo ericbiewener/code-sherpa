@@ -3,6 +3,7 @@ import type { AppState, SherpaAPI } from '../shared/types'
 
 const api: SherpaAPI = {
   getState: () => ipcRenderer.invoke('sherpa:state'),
+  changeTheme: (change) => ipcRenderer.invoke('sherpa:theme', change),
   addProfile: (settings) => ipcRenderer.invoke('sherpa:profile-add', settings),
   cloneProfile: (id) => ipcRenderer.invoke('sherpa:profile-clone', id),
   updateProfile: (id, settings) => ipcRenderer.invoke('sherpa:profile-update', id, settings),

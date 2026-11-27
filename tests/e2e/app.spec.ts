@@ -164,6 +164,61 @@ async function send(text: string) {
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
 }
 
+test('built-in and custom themes apply to the app, persist across restarts, and color walkthrough code', async () => {
+  const theme = () => page.getByLabel('Color theme', { exact: true })
+  await expect(theme().locator('optgroup[label="Built-in dark themes"] option')).toHaveCount(6)
+  await expect(theme().locator('optgroup[label="Built-in light themes"] option')).toHaveCount(5)
+  await expect(theme()).toHaveValue('sherpa')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(21, 25, 21)')
+
+  await theme().selectOption('blueprint')
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await page.getByRole('button', { name: 'New theme' }).click()
+  await page.getByLabel('Theme name').fill('Field notes')
+  await page.getByLabel('Background', { exact: true }).fill('#f0eee0')
+  const preview = page.getByRole('figure', { name: 'Theme preview' })
+  await expect(preview).toHaveCSS('background-color', 'rgb(240, 238, 224)')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 249, 251)')
+  await page.getByText('Syntax highlighting', { exact: true }).click()
+  await page.getByLabel('Keywords', { exact: true }).fill('#763940')
+  await page.getByRole('button', { name: 'Save and apply' }).click()
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(240, 238, 224)')
+  const id = await theme().inputValue()
+  await app.close()
+  await launch()
+  await expect(theme()).toHaveValue(id)
+  expect(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase(),
+    ),
+  ).toBe('#f0eee0')
+
+  await createWalkthrough('codex')
+  await page.getByRole('button', { name: 'Begin walkthrough', exact: true }).first().click()
+  const keyword = page.locator('.code-line.add .syntax-token').first()
+  await expect(keyword).toHaveCSS('color', 'rgb(118, 57, 64)')
+  await openSettings()
+  await theme().selectOption('sherpa')
+  await closeSettings()
+  await expect(keyword).toHaveCSS('color', 'rgb(255, 123, 114)')
+
+  await openSettings()
+  await theme().selectOption(id)
+  await page.getByRole('button', { name: 'Edit theme' }).click()
+  await page.getByLabel('Theme name').fill('Discarded')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(theme().locator('option:checked')).toHaveText('Field notes')
+  await page.getByRole('button', { name: 'Edit theme' }).click()
+  await page.getByLabel('Theme name').fill('Revised')
+  await page.getByRole('button', { name: 'Save and apply' }).click()
+  await expect(theme().locator('option:checked')).toHaveText('Revised')
+  await page.getByRole('button', { name: 'Edit theme' }).click()
+  await page.getByRole('button', { name: 'Delete theme', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(theme()).toHaveValue('blueprint')
+  await expect(theme().locator('option')).toHaveCount(11)
+})
+
 async function hoverIndexMarker(marker: Locator) {
   await page.mouse.move(0, 0)
   await expect(marker.locator('span')).toBeHidden()

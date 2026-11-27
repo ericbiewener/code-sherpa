@@ -488,7 +488,7 @@ function Message({
     <article className={`message ${message.role}`}>
       <div className="message-meta">
         {message.role === 'assistant' && (
-          <span className={harness}>
+          <span>
             <AgentIcon harness={harness} size={15} />
           </span>
         )}

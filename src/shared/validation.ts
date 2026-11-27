@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { colorTokens, findBuiltIn, hexColor } from './themes'
 import { claudeEfforts, codexEfforts, harnesses, piThinkingLevels } from './types'
 
 const text = z.string().trim().min(1)
@@ -99,6 +100,32 @@ const profileSchema = z.discriminatedUnion('harness', [
   piSettings.extend(profileFields),
 ])
 const configFields = { defaultProfileId: text.max(120).optional() }
+const themeFields = z.strictObject({
+  name: singleLine.max(80),
+  base: text.refine((id) => !!findBuiltIn(id), 'Choose a built-in base theme'),
+  colors: z.partialRecord(z.enum(colorTokens), z.string().regex(hexColor, 'Use #RRGGBB')),
+})
+const customTheme = themeFields.extend({
+  id: idSchema.refine((id) => !findBuiltIn(id), 'Built-in theme IDs are reserved'),
+})
+export const themeChangeSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('select'), id: idSchema }),
+  z.strictObject({ action: z.literal('delete'), id: idSchema }),
+  z.strictObject({ action: z.literal('create'), theme: themeFields }),
+  z.strictObject({ action: z.literal('update'), theme: customTheme }),
+])
+const appearanceSchema = z
+  .strictObject({
+    theme: idSchema,
+    customThemes: z.array(customTheme).optional(),
+  })
+  .superRefine(({ theme, customThemes = [] }, context) => {
+    const ids = new Set(customThemes.map((item) => item.id))
+    if (ids.size !== customThemes.length)
+      context.addIssue({ code: 'custom', message: 'Custom theme IDs must be unique' })
+    if (!findBuiltIn(theme) && !ids.has(theme))
+      context.addIssue({ code: 'custom', message: 'Choose an existing theme' })
+  })
 export const walkthroughSettingsSchema = z
   .object({
     checkoutDirectory: singleLine
@@ -134,6 +161,7 @@ function checkProfiles(
 export const configSchema = z
   .object({
     version: z.literal(2),
+    appearance: appearanceSchema.optional(),
     ...configFields,
     profiles: z.array(profileSchema).max(50),
     walkthrough: walkthroughSettingsSchema.optional(),

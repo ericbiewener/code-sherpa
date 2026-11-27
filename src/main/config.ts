@@ -2,14 +2,22 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readlink, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { originalTheme } from '../shared/themes'
 import {
   type AgentSettings,
   type AppConfig,
   agentNames,
   type WalkthroughSettings,
 } from '../shared/types'
-import { agentSettingsSchema, configSchema, walkthroughSettingsSchema } from '../shared/validation'
+import {
+  agentSettingsSchema,
+  configSchema,
+  themeChangeSchema,
+  walkthroughSettingsSchema,
+} from '../shared/validation'
 import { readConfig } from './legacy-settings'
+
+const maxConfigLength = 1024 * 1024
 
 export function defaultConfig(): AppConfig {
   return {
@@ -54,7 +62,7 @@ export class ConfigStore {
   private async read(): Promise<AppConfig> {
     try {
       const text = await readFile(this.path, 'utf8')
-      if (text.length > 1024 * 1024) throw new Error('Configuration exceeds 1 MB')
+      if (text.length > maxConfigLength) throw new Error('Configuration exceeds 1 MB')
       const config = readConfig(JSON.parse(text))
       this.lastRead = text
       this.blocked = false
@@ -139,6 +147,36 @@ export class ConfigStore {
     })
   }
 
+  changeTheme(input: unknown): Promise<AppConfig> {
+    const change = themeChangeSchema.parse(input)
+    return this.update((config) => {
+      config.appearance ??= { theme: originalTheme.id }
+      const appearance = config.appearance
+      if (change.action === 'select') {
+        appearance.theme = change.id
+        return
+      }
+      appearance.customThemes ??= []
+      const themes = appearance.customThemes
+      if (change.action === 'create') {
+        const theme = { ...change.theme, id: randomUUID() }
+        themes.push(theme)
+        appearance.theme = theme.id
+        return
+      }
+      const id = change.action === 'delete' ? change.id : change.theme.id
+      const index = themes.findIndex((theme) => theme.id === id)
+      if (index === -1) throw new Error('This custom theme no longer exists')
+      if (change.action === 'delete') {
+        const [removed] = themes.splice(index, 1)
+        if (appearance.theme === id) appearance.theme = removed.base
+      } else {
+        themes[index] = change.theme
+        appearance.theme = id
+      }
+    })
+  }
+
   save(input: AppConfig): Promise<void> {
     if (this.blocked)
       return Promise.reject(
@@ -162,6 +200,7 @@ export class ConfigStore {
           )
         }
         const text = `${JSON.stringify(config, null, 2)}\n`
+        if (text.length > maxConfigLength) throw new Error('Configuration exceeds 1 MB')
         await mkdir(dirname(target), { recursive: true, mode: 0o700 })
         await writeFile(`${target}.tmp`, text, { mode: 0o600 })
         await rename(`${target}.tmp`, target)

@@ -41,6 +41,14 @@ Install and sign in to the CLI in your terminal first. Code Sherpa uses its exis
 
 Chat supports streamed Markdown, tool activity, approvals, questions, and stopping a turn. Enter sends; Shift+Enter adds a line. Agents continue working while you view **Settings** or return to **Walkthroughs**. Recent walkthroughs show when an agent is working or needs input. Select a row to see its latest messages and answer pending questions. Unsent drafts are preserved while navigating. Use **Stop** to interrupt a turn explicitly. Quitting the app stops its agent processes; saved sessions reconnect using their native session IDs when you send the next message after reopening.
 
+## Color themes
+
+Choose a palette in **Settings → Appearance**. Sherpa is the original dark theme. The app includes ten more palettes, with five light and five dark options.
+
+Select a starting palette and click **New theme**. Name it, adjust colors with the picker or enter six-digit hex values, then choose **Save and apply**. The preview shows how the colors work together in a code review. Custom themes appear under **My themes**, where **Edit theme** lets you revise or delete them.
+
+The active theme ID and custom color overrides live under `appearance` in the portable config. Built-in palettes ship with the app.
+
 ## Config
 
 Integration profiles are saved to:

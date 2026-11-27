@@ -3,10 +3,17 @@ import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 import { type BundledLanguage, bundledLanguages } from 'shiki/langs'
 import githubDark from 'shiki/themes/github-dark-default.mjs'
 import type { ThemedToken } from 'shiki/types'
+import { githubSyntaxColors } from '../../shared/themes'
 import type { CodeLine, CodeRef } from '../../shared/walkthrough'
 
 export type SyntaxToken = Pick<ThemedToken, 'content' | 'color' | 'fontStyle'>
 export type HighlightedCodeLine = CodeLine & { tokens?: SyntaxToken[] }
+
+// Keep GitHub's grammar scopes and font styles. CSS variables let an already
+// highlighted reference follow the application palette without re-tokenizing it.
+const colorReplacements = Object.fromEntries(
+  Object.entries(githubSyntaxColors).map(([token, color]) => [color, `var(--${token})`]),
+)
 
 const fileLanguages: Record<string, BundledLanguage> = {
   dockerfile: 'docker',
@@ -81,6 +88,7 @@ export async function highlightCodeLines(
       const tokens = instance.codeToTokensBase(indices.map((i) => lines[i].text).join('\n'), {
         lang: language,
         theme: githubDark.name,
+        colorReplacements,
       })
       indices.forEach((index, i) => {
         if (side === commit || lines[index].kind === kind) result[index].tokens = tokens[i]

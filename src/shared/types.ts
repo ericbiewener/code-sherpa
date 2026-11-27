@@ -1,3 +1,4 @@
+import type { Appearance, ThemeChange } from './themes'
 import type { CodeLine, CodeRef, Snapshot, WalkthroughStep } from './walkthrough'
 export const harnesses = ['codex', 'claude', 'pi'] as const
 export type Harness = (typeof harnesses)[number]
@@ -123,6 +124,7 @@ export interface WalkthroughSettings {
 
 export interface AppConfig {
   version: 2
+  appearance?: Appearance
   defaultProfileId?: string
   profiles: AgentProfile[]
   walkthrough?: WalkthroughSettings
@@ -145,6 +147,7 @@ export interface AppState {
 
 export interface SherpaAPI {
   getState(): Promise<AppState>
+  changeTheme(change: ThemeChange): Promise<void>
   addProfile(settings: AgentSettings): Promise<void>
   cloneProfile(id: string): Promise<string>
   updateProfile(id: string, settings: AgentSettings): Promise<void>

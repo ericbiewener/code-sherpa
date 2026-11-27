@@ -6,6 +6,13 @@ import { ConfigStore, configFilePath, defaultConfig } from '../src/main/config'
 import { inspectProfiles, resolveExecutable } from '../src/main/integrations'
 import { migrateCommand, readConfig } from '../src/main/legacy-settings'
 import {
+  builtInThemes,
+  colorTokens,
+  hexColor,
+  originalTheme,
+  resolveTheme,
+} from '../src/shared/themes'
+import {
   agentSettingsSchema,
   configSchema,
   walkthroughSettingsSchema,
@@ -83,6 +90,42 @@ it('saves checkout preferences independently of integration profiles', async () 
   })
   await store.updateWalkthroughSettings({})
   expect((await store.load()).walkthrough).toEqual({})
+})
+
+it('ships eleven complete palettes and resolves old configs to Sherpa', async () => {
+  expect(new Set(builtInThemes.map((theme) => theme.id)).size).toBe(11)
+  for (const { colors } of builtInThemes) {
+    expect(Object.keys(colors).sort()).toEqual([...colorTokens].sort())
+    expect(Object.values(colors).every((color) => hexColor.test(color))).toBe(true)
+  }
+  const store = new ConfigStore(join(directory, 'config.json'))
+  expect(resolveTheme((await store.load()).appearance)).toBe(originalTheme)
+  await store.changeTheme({ action: 'select', id: 'sea-glass' })
+  expect((await store.load()).appearance).toEqual({ theme: 'sea-glass' })
+})
+
+it('merges theme changes with other settings and protects preset definitions', async () => {
+  const store = new ConfigStore(join(directory, 'config.json'))
+  const theme = { name: 'My paper', base: 'blueprint', colors: { accent: '#462b40' } }
+  await Promise.all([store.addProfile(codex), store.changeTheme({ action: 'create', theme })])
+  const { appearance, profiles } = await store.load()
+  expect(profiles).toHaveLength(1)
+  const custom = appearance?.customThemes?.[0]
+  if (!custom) throw new Error('Missing custom theme')
+  expect(appearance).toEqual({ theme: custom.id, customThemes: [{ ...theme, id: custom.id }] })
+  expect(resolveTheme(appearance).colors).toMatchObject({ bg: '#f7f9fb', accent: '#462b40' })
+  const saved = await readFile(store.path, 'utf8')
+  for (const change of [
+    { action: 'create', theme: { ...theme, base: 'missing' } },
+    { action: 'create', theme: { ...theme, colors: { accent: 'url(example)' } } },
+    { action: 'create', theme: { ...theme, colors: { unknown: '#ff00ff' } } },
+    { action: 'update', theme: { ...theme, id: 'sherpa' } },
+    { action: 'delete', id: 'blueprint' },
+    { action: 'select', id: 'missing' },
+  ]) {
+    await expect(async () => store.changeTheme(change)).rejects.toThrow()
+    expect(await readFile(store.path, 'utf8')).toBe(saved)
+  }
 })
 
 it.each([

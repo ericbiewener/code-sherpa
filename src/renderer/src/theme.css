@@ -1,7 +1,12 @@
-:root {
-  --bg: #151915;
-  --text: #e3e7dc;
-  --muted: #88917e;
-  --border: #ffffff12;
-  --accent: #c3d6a1;
+:root,
+.theme-preview {
+  --field: color-mix(in srgb, var(--surface-tint) 2.35%, transparent);
+  --button: color-mix(in srgb, var(--surface-tint) 2.75%, transparent);
+  --hover: color-mix(in srgb, var(--surface-tint) 5.5%, transparent);
+  --border: light-dark(
+    color-mix(in srgb, var(--border-tint) 22%, transparent),
+    color-mix(in srgb, var(--border-tint) 7%, transparent)
+  );
+  --error-bg: color-mix(in srgb, var(--error-tint) 4.7%, transparent);
+  --error-border: color-mix(in srgb, var(--error-tint) 20%, transparent);
 }

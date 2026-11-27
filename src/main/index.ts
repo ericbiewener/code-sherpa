@@ -1,7 +1,9 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron'
+import { colorScheme, resolveTheme } from '../shared/themes'
+import type { AppConfig } from '../shared/types'
 import {
   agentSettingsSchema,
   idSchema,
@@ -58,6 +60,13 @@ else {
         undefined,
         configStore.path,
       )
+      const applyConfig = (next: AppConfig) => {
+        config = next
+        manager?.setConfig(next)
+        const { colors } = resolveTheme(next.appearance)
+        nativeTheme.themeSource = colorScheme(colors)
+        window?.setBackgroundColor(colors.bg)
+      }
       if (configError) manager.setConfigError(configError)
       await manager.load()
 
@@ -73,32 +82,33 @@ else {
         })
       }
       handle('sherpa:state', () => manager?.snapshot())
+      handle('sherpa:theme', async (input) => applyConfig(await configStore.changeTheme(input)))
       handle('sherpa:profile-add', async (input) => {
-        manager?.setConfig(await configStore.addProfile(agentSettingsSchema.parse(input)))
+        applyConfig(await configStore.addProfile(agentSettingsSchema.parse(input)))
       })
       handle('sherpa:profile-clone', async (id) => {
-        const { config, profileId } = await configStore.cloneProfile(idSchema.parse(id))
-        manager?.setConfig(config)
+        const { config: next, profileId } = await configStore.cloneProfile(idSchema.parse(id))
+        applyConfig(next)
         return profileId
       })
       handle('sherpa:profile-update', async (id, input) => {
-        manager?.setConfig(
+        applyConfig(
           await configStore.updateProfile(idSchema.parse(id), agentSettingsSchema.parse(input)),
         )
       })
       handle('sherpa:profile-delete', async (id) => {
-        manager?.setConfig(await configStore.deleteProfile(idSchema.parse(id)))
+        applyConfig(await configStore.deleteProfile(idSchema.parse(id)))
       })
       handle('sherpa:config-reload', async () => {
         try {
-          manager?.setConfig(await configStore.load())
+          applyConfig(await configStore.load())
         } catch (error) {
           manager?.setConfigError(errorMessage(error))
           throw error
         }
       })
       handle('sherpa:walkthrough-settings', async (input, mode) => {
-        manager?.setConfig(
+        applyConfig(
           await configStore.updateWalkthroughSettings(
             walkthroughSettingsSchema.parse(input),
             mode === 'merge' ? 'merge' : 'replace',
@@ -149,10 +159,10 @@ else {
           { role: 'windowMenu' },
         ]),
       )
-      createWindow()
+      createWindow(config)
       app.on('activate', () => {
         if (backgroundTest) return
-        if (!window) createWindow()
+        if (!window) createWindow(config)
         else window.show()
       })
     })
@@ -163,7 +173,9 @@ else {
     })
 }
 
-function createWindow() {
+function createWindow(config: AppConfig) {
+  const { colors } = resolveTheme(config.appearance)
+  nativeTheme.themeSource = colorScheme(colors)
   window = new BrowserWindow({
     show: false,
     focusable: !backgroundTest,
@@ -172,7 +184,7 @@ function createWindow() {
     minWidth: 640,
     minHeight: 600,
     title: 'Code Sherpa',
-    backgroundColor: '#151915',
+    backgroundColor: colors.bg,
     frame: false,
     autoHideMenuBar: true,
     webPreferences: {

@@ -1,8 +1,10 @@
-import { Activity, useCallback, useEffect, useState } from 'react'
+import { Activity, useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { colorScheme, resolveTheme } from '../../shared/themes'
 import type { AppState, NewSession } from '../../shared/types'
 import { Conversation } from './Conversation'
 import { Navigation } from './Navigation'
 import { Settings } from './Settings'
+import { themeVariables } from './theme'
 import { cleanError } from './ui'
 import { Walkthrough } from './Walkthrough'
 
@@ -14,6 +16,16 @@ export function App() {
   const [pending, setPending] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const appearance = state?.config.appearance
+  const ready = !!state || !api
+  useLayoutEffect(() => {
+    if (!ready) return
+    const { colors } = resolveTheme(appearance)
+    const style = document.documentElement.style
+    style.colorScheme = colorScheme(colors)
+    for (const [name, value] of Object.entries(themeVariables(colors)))
+      style.setProperty(name, value)
+  }, [appearance, ready])
   const perform = useCallback(async (action: () => Promise<unknown>) => {
     try {
       await action()
