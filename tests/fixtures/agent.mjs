@@ -37,6 +37,15 @@ const notify = (method, params) => output({ method, params })
 
 function walkthroughReply(text) {
   if (!process.env.SHERPA_FIXTURE_ORIGIN || !existsSync('changes.patch')) return
+  if (text.startsWith('Give the reviewer a concise overview')) {
+    return JSON.stringify({
+      kind: 'overview',
+      title: 'Update the default configuration',
+      step: [
+        { text: 'The PR changes the fallback from zero to one for all callers.', codeRefs: [] },
+      ],
+    })
+  }
   if (text === 'Explain the tests.') {
     writeFileSync('.fixture-discussed-tests', '')
     return JSON.stringify({

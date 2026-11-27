@@ -24,6 +24,7 @@ import {
   discardReview,
   editorLink,
   firstStepPrompt,
+  overviewPrompt,
   parsePullRequestUrl,
   prepareReview,
   readReference,
@@ -183,7 +184,7 @@ export class SessionManager {
           profileId: input.profileId,
           cwd,
           prUrl: pr.url,
-          initialPrompt: firstStepPrompt + '\nPR: ' + snapshot.title + '\n' + pr.url,
+          initialPrompt: `${overviewPrompt}\nPR: ${snapshot.title}\n${pr.url}`,
         },
         { id, snapshot },
       )
@@ -196,11 +197,20 @@ export class SessionManager {
   nextStep(id: string) {
     const session = this.get(id)
     if (!session.snapshot) throw new Error('Open a guided walkthrough to continue.')
-    const steps = session.messages.filter((m) => m.step && m.step.kind !== 'answer')
-    const request = steps.length
-      ? 'Choose and present one next walkthrough step based on our entire discussion and the remaining PR changes. Use the walkthrough JSON format.'
-      : firstStepPrompt + '\nPR: ' + session.snapshot.title
-    return this.send(id, request, steps.length ? 'Continue walkthrough' : 'Present the first step')
+    const latest = session.messages.findLast((m) => m.step && m.step.kind !== 'answer')?.step
+    if (!latest)
+      return this.send(
+        id,
+        `${overviewPrompt}\nPR: ${session.snapshot.title}`,
+        'Request PR overview',
+      )
+    if (latest.kind === 'overview')
+      return this.send(id, `${firstStepPrompt}\nPR: ${session.snapshot.title}`, 'Begin walkthrough')
+    return this.send(
+      id,
+      'Choose and present one next walkthrough step based on our entire discussion and the remaining PR changes. Use the walkthrough JSON format.',
+      'Continue walkthrough',
+    )
   }
 
   private review(id: string) {

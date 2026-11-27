@@ -42,7 +42,7 @@ export const codeRefSchema = z
               ref.highlight.endColumn >= ref.highlight.startColumn)))),
   )
 export const stepSchema = z.object({
-  kind: z.enum(['step', 'answer']).optional(),
+  kind: z.enum(['overview', 'step', 'answer']).optional(),
   title: z.string().trim().min(1).max(200),
   step: z
     .array(z.object({ text: z.string().trim().min(1), codeRefs: z.array(codeRefSchema).max(12) }))

@@ -1,5 +1,5 @@
 import { ExternalLink } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type Ref, useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { SherpaAPI } from '../../shared/types'
@@ -35,17 +35,22 @@ export function MessageMarkdown({ text, api, perform }: Actions & { text: string
 }
 
 export function StepCard({
+  ref,
   step,
   number,
   id,
   api,
   perform,
-}: Actions & { step: WalkthroughStep; number: number; id: string }) {
+}: Actions & { ref?: Ref<HTMLElement>; step: WalkthroughStep; number: number; id: string }) {
   return (
-    <article className="review-step message assistant">
+    <article ref={ref} className="review-step message assistant">
       <header>
         <span>
-          {step.kind === 'answer' ? 'Follow-up' : `Step ${number}`}
+          {step.kind === 'overview'
+            ? 'PR overview'
+            : step.kind === 'answer'
+              ? 'Follow-up'
+              : `Step ${number}`}
           {step.final && ' · Wrap-up'}
         </span>
         <h2>{step.title}</h2>

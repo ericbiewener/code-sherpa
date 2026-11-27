@@ -9,6 +9,7 @@ let page: Page
 let directory: string
 let env: Record<string, string>
 const pageErrors: string[] = []
+const overviewTitle = 'Update the default configuration'
 
 async function launch(feature = 'Settings') {
   app = await _electron.launch({ args: [resolve('out/main/index.js')], env })
@@ -128,8 +129,8 @@ async function createWalkthrough(name: string, pr = 42) {
     .fill(`https://github.com/example/project/pull/${pr}`)
   await page.getByLabel('Agent settings', { exact: true }).selectOption(profile.id)
   await page.getByRole('button', { name: 'Start walkthrough', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
 }
 
 async function addIntegration(harness: string, name = '', executable = '') {
@@ -195,7 +196,27 @@ for (const [command, name] of [
     await page.getByLabel('Agent settings', { exact: true }).selectOption(command)
     await page.screenshot({ path: `test-results/walkthrough-${command}.png` })
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
-    await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
+    await expect(
+      page.getByText('The PR changes the fallback from zero to one for all callers.'),
+    ).toBeVisible()
+    await expect(page.getByLabel('Walkthrough step').locator('option')).toHaveText(['Overview'])
+    const begin = page.getByRole('button', { name: 'Begin walkthrough' })
+    const composer = await page.locator('.composer').boundingBox()
+    const button = await begin.boundingBox()
+    if (!button || !composer) throw new Error('Expected the button and chatbox to be visible')
+    expect(button.x).toBeGreaterThanOrEqual(composer.x + composer.width)
+    expect(button.y).toBeLessThan(composer.y + composer.height)
+    expect(button.y + button.height).toBeGreaterThan(composer.y)
+    const overviewQuestion = 'Who uses this default?'
+    await send(overviewQuestion)
+    await expect(page.locator('.message.assistant').last()).toContainText(`Hello from ${name}`)
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
+    await begin.click()
+    const firstStep = page.getByRole('heading', { name: 'Resolve configuration' })
+    await expect(firstStep).toBeInViewport()
+    await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Next step' })).toBeVisible()
     await expect(page.locator('.code-line.remove')).toContainText('fallback = 0')
     await expect(page.locator('.code-line.add mark')).toHaveText('fallback')
     await expect(page.locator('.reference-card').nth(1)).toContainText('useConfig()')
@@ -210,9 +231,24 @@ for (const [command, name] of [
       'color',
       'rgb(121, 192, 255)',
     )
-    await expect(page.locator('.review-row')).toHaveCount(2)
+    await expect(
+      page.getByRole('article').filter({ has: firstStep }).locator('.review-row'),
+    ).toHaveCount(2)
     if (command === 'codex') await page.screenshot({ path: 'test-results/walkthrough-step.png' })
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    const transcript = page.locator('.transcript')
+    const overview = transcript.getByRole('heading', { name: overviewTitle })
+    await expect(transcript.getByRole('heading', { level: 2 })).toHaveText([
+      overviewTitle,
+      'Resolve configuration',
+    ])
+    await expect(overview).not.toBeInViewport()
+    await transcript.evaluate((element) => element.scrollTo({ top: 0 }))
+    await expect(overview).toBeInViewport()
+    await expect(transcript.getByText(overviewQuestion, { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Walkthrough step').locator('option:checked')).toHaveText(
+      '1. Resolve configuration',
+    )
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const first = (await getState()).sessions[0]
     expect(first.harness).toBe(command)
     await openSettings()
@@ -226,10 +262,10 @@ for (const [command, name] of [
     await expect(savedWalkthrough).not.toContainText(/\b(Ready|Resume)\b/)
     await expect(savedWalkthrough).toBeEnabled()
     await savedWalkthrough.press('Enter')
-    await expect(page.locator('.message.assistant')).toHaveCount(1)
+    await expect(firstStep).toBeInViewport()
     await send('Explain the tests.')
-    await expect(page.locator('.message.assistant')).toHaveCount(2)
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('heading', { name: 'Coverage today' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     await expectNativeResume(command, first.resumeId, 0)
     expect((await getState()).sessions).toHaveLength(1)
     await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
@@ -248,13 +284,23 @@ for (const [command, name] of [
     await expect(history.getByRole('button')).toHaveCount(2)
     await page.screenshot({ path: `test-results/walkthrough-history-${command}.png` })
     await history.getByRole('button').filter({ hasText: url }).click()
-    await expect(page.locator('.message.user')).toHaveCount(1)
-    await expect(page.locator('.message.assistant')).toHaveCount(2)
+    await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeInViewport()
+    await expect(page.getByText('Explain the tests.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Coverage today' })).toBeVisible()
     await page.getByRole('button', { name: 'Next step' }).click()
     await expect(page.getByRole('heading', { name: 'Test the fallback' })).toBeVisible()
-    await page.getByLabel('Walkthrough step').selectOption({ index: 0 })
+    const selector = page.getByLabel('Walkthrough step')
+    await expect(selector.locator('option')).toHaveText([
+      'Overview',
+      '1. Resolve configuration',
+      '2. Test the fallback',
+    ])
+    await selector.selectOption({ label: 'Overview' })
+    await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
+    await page.getByRole('button', { name: 'Begin walkthrough' }).click()
     await expect(page.getByText('Explain the tests.', { exact: true })).toBeVisible()
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(selector.locator('option')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     await expectNativeResume(command, first.resumeId, 1)
     const resumed = (await getState()).sessions
     expect(resumed).toHaveLength(2)
@@ -307,8 +353,8 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
     .getByLabel('PR URL', { exact: true })
     .fill('https://github.com/example/project/pull/42')
   await page.getByRole('button', { name: 'Start walkthrough', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   const session = (await getState()).sessions[0]
   expect(session.snapshot?.checkout).toEqual({ path: await realpath(borrowed), owned: false })
   await app.close()
@@ -321,7 +367,7 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   })
   await closeSettings()
   await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
-  await page.getByRole('button', { name: 'Next step', exact: true }).click()
+  await page.getByRole('button', { name: 'Begin walkthrough', exact: true }).click()
   await expect(page.getByText(/The review checkout has moved, changed commits/)).toBeVisible()
   expect(await readFile(join(borrowed, 'config.ts'), 'utf8')).toBe('local changes\n')
   const openedUrls = await app.evaluateHandle(() => [] as string[])
@@ -361,7 +407,7 @@ test('walkthrough validates URLs, supports empty configs, and uses newly configu
   const canonical = 'https://git.example.com/team/repo/pull/5'
   await page.getByLabel('PR URL', { exact: true }).fill(`${canonical}/files#diff-21153a83`)
   await page.getByRole('button', { name: 'Start walkthrough' }).click()
-  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
   expect((await getState()).sessions[0].prUrl).toBe(canonical)
   expect(JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).profiles[0].harness).toBe('pi')
   await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
@@ -376,16 +422,19 @@ for (const command of ['codex', 'claude', 'pi']) {
       .fill('https://github.com/example/project/pull/42')
     await page.getByLabel('Agent settings', { exact: true }).selectOption(command)
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const original = (await getState()).sessions[0]
+    const header = page.locator('.conversation-header')
+    await expect(header.getByText('Ready', { exact: true })).toHaveCount(0)
     await send('wait')
-    await expect(page.locator('.status-badge')).toHaveText('Working')
+    await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible()
+    await expect(header.getByText('Working', { exact: true })).toHaveCount(0)
     await page.getByLabel('Message your agent').fill('Check this later.')
     await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     const history = page.getByRole('list', { name: 'Saved walkthroughs' })
     await expect(history).toContainText('Working')
     await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
-    await expect(page.locator('.status-badge')).toHaveText('Working')
+    await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible()
     await expect(page.getByLabel('Message your agent')).toHaveValue('Check this later.')
     await openSettings()
     expect((await getState()).sessions.find((session) => session.id === original.id)?.status).toBe(
@@ -395,15 +444,15 @@ for (const command of ['codex', 'claude', 'pi']) {
     await expect(page.locator('.message.assistant')).toHaveCount(1)
     await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
-    await expect(page.locator('.status-badge')).toHaveText('Working')
+    await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible()
     await expect(page.getByText('Turn stopped.')).toHaveCount(0)
     await expect(page.getByLabel('Message your agent')).toHaveValue('Check this later.')
     await page.getByRole('button', { name: 'Stop turn' }).click()
     await expect(page.getByText('Turn stopped.')).toBeVisible()
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
 
     await send('background')
-    await expect(page.locator('.status-badge')).toHaveText('Working')
+    await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible()
     await openSettings()
     await writeFile(env.SHERPA_FIXTURE_COMPLETE, 'finish')
     await expect
@@ -413,20 +462,20 @@ for (const command of ['codex', 'claude', 'pi']) {
       )
       .toBe('idle')
     await closeSettings()
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     await expect(page.locator('.message.assistant').last()).toHaveText(
       /Finished while you were away\./,
     )
     await expect(page.locator('.message.assistant')).toHaveCount(2)
 
     await send('approval')
-    await expect(page.locator('.status-badge')).toHaveText('Needs input')
+    await expect(page.getByRole('region', { name: 'Approval request' })).toBeVisible()
     await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
     await expect(history).toContainText('Needs input')
     await history.getByRole('button').filter({ hasText: '/pull/42' }).click()
     await page.getByRole('button', { name: 'Allow once' }).click()
     await expect(page.locator('.message.assistant').last()).toContainText('Approved by you.')
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   })
 }
 
@@ -659,22 +708,22 @@ test('Codex: chat, tools, approvals, questions, cancellation, and returning to w
   await createWalkthrough('codex')
   await send('hello')
   await expect(page.locator('.message.assistant').last()).toContainText('Hello from Codex')
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   await page.locator('.tool-message summary').first().click()
   await expect(page.locator('.tool-body')).toContainText('A project readme.')
   await send('approval')
   await page.getByRole('button', { name: 'Deny', exact: true }).click()
   await expect(page.locator('.message.assistant').last()).toContainText('Denied by you.')
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   await send('question')
   await page.getByRole('button', { name: 'Green', exact: true }).click()
   await page.getByRole('button', { name: 'Send answer' }).click()
   await expect(page.locator('.message.assistant').last()).toContainText('You chose Green.')
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   await send('wait')
   await page.getByRole('button', { name: 'Stop turn' }).click()
   await expect(page.getByText('Turn stopped.')).toBeVisible()
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   await page.screenshot({ path: 'test-results/conversation.png' })
   expect(
     await page.evaluate(() => typeof (window as unknown as { require?: unknown }).require),
@@ -696,9 +745,9 @@ test('Codex: chat, tools, approvals, questions, cancellation, and returning to w
     .getByRole('button')
     .filter({ hasText: '/pull/42' })
     .click()
-  await expect(page.locator('.status-badge')).toHaveText('Working')
+  await expect(page.getByRole('button', { name: 'Stop turn' })).toBeVisible()
   await page.getByRole('button', { name: 'Stop turn' }).click()
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
 })
 
 for (const [command, name] of [
@@ -709,7 +758,7 @@ for (const [command, name] of [
     await createWalkthrough(command)
     await send('hello')
     await expect(page.locator('.message.assistant').last()).toContainText(`Hello from ${name}`)
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     await send('approval')
     await page.getByRole('button', { name: 'Allow once' }).click()
     await expect(page.locator('.message.assistant').last()).toContainText('Approved by you.')
@@ -719,7 +768,8 @@ for (const [command, name] of [
 test('recovers a legacy session with reviewed settings and retains its native conversation', async () => {
   await createWalkthrough('codex')
   await send('hello')
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.locator('.message.assistant').last()).toContainText('Hello from Codex')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   const original = (await getState()).sessions[0]
   await app.close()
   const path = join(env.SHERPA_DATA_DIR, 'sessions.json')
@@ -737,7 +787,7 @@ test('recovers a legacy session with reviewed settings and retains its native co
   await expect(page.getByLabel('Resume with settings', { exact: true })).toHaveCount(0)
   await send('continue')
   await expect(page.locator('.message.assistant')).toHaveCount(3)
-  await expect(page.locator('.status-badge')).toHaveText('Ready')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   await expectNativeResume('codex', original.resumeId, 1)
   expect((await getState()).sessions[0].id).toBe(original.id)
 })
@@ -755,7 +805,7 @@ for (const [harness, variable] of [
     await createWalkthrough(harness)
     await send('original account')
     await expect(page.locator('.message.assistant')).toHaveCount(2)
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const original = (await getState()).sessions[0]
     expect(original.settings?.configDir).toBe(configured)
     expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))[variable]).toBe(configured)
@@ -772,14 +822,14 @@ for (const [harness, variable] of [
     await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
     await send('continue with original account')
     await expect(page.locator('.message.assistant')).toHaveCount(3)
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     expect(JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))[variable]).toBe(configured)
     expect((await getState()).sessions[0].resumeId).toBe(original.resumeId)
     await openSettings()
     await createWalkthrough(harness)
     await send('inherited account')
     await expect(page.locator('.message.assistant')).toHaveCount(2)
-    await expect(page.locator('.status-badge')).toHaveText('Ready')
+    await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const childEnv = JSON.parse(await readFile(env.SHERPA_FIXTURE_ENV, 'utf8'))
     for (const key of ['CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR'])
       expect(childEnv[key]).toBe(env[key])

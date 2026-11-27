@@ -14,7 +14,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type {
   Interaction,
   InteractionReply,
@@ -25,7 +25,7 @@ import type {
 } from '../../shared/types'
 import type { Perform } from './App'
 import { MessageMarkdown, StepCard } from './StepCard'
-import { AgentIcon, agentNames, statusLabels } from './ui'
+import { AgentIcon, agentNames } from './ui'
 
 interface Props {
   profiles: ProfileInfo[]
@@ -54,27 +54,39 @@ export function Conversation({
   const [replacementProfile, setReplacementProfile] = useState('')
   const [atBottom, setAtBottom] = useState(true)
   const scroll = useRef<HTMLDivElement>(null)
+  const activeCard = useRef<HTMLElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const sticky = useRef(true)
   const busy = ['starting', 'running', 'waiting'].includes(session.status)
 
-  const steps = session.messages.filter((m) => m.step && m.step.kind !== 'answer')
+  const pages = session.messages.filter((m) => m.step && m.step.kind !== 'answer')
   const [historyId, setHistoryId] = useState('')
-  const activeStep = steps.find((m) => m.id === historyId) ?? steps.at(-1)
-  const stepIndex = steps.findIndex((m) => m === activeStep)
-  const start = activeStep ? session.messages.indexOf(activeStep) : 0
-  const next = steps[stepIndex + 1]
+  const latest = pages.at(-1)
+  const selectedIndex = pages.findIndex((m) => m.id === historyId)
+  const pageIndex = selectedIndex < 0 ? pages.length - 1 : selectedIndex
+  const activePage = pages[pageIndex]
+  const firstPageNumber = pages[0]?.step?.kind === 'overview' ? 0 : 1
+  const stepNumber = pageIndex + firstPageNumber
+  const viewingOverview = activePage?.step?.kind === 'overview'
+  const previousPage = pages[pageIndex - 1]
+  const firstVisiblePage = previousPage?.step?.kind === 'overview' ? previousPage : activePage
+  const start = firstVisiblePage ? session.messages.indexOf(firstVisiblePage) : 0
+  const next = pages[pageIndex + 1]
+  let advanceLabel = 'Next step'
+  if (viewingOverview) advanceLabel = 'Begin walkthrough'
+  else if (!latest) advanceLabel = 'Request overview'
+  else if (next) advanceLabel = 'Continue from latest'
   const visible = session.snapshot
     ? session.messages.slice(start, next ? session.messages.indexOf(next) : undefined)
     : session.messages
-  const activeId = activeStep?.id
+  const activeId = activePage?.id
   const previousStep = useRef<string | undefined>(undefined)
   const latestMessage = visible.at(-1)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = scroll.current
     if (!element) return
     if (activeId && previousStep.current !== activeId) {
-      element.scrollTop = 0
+      activeCard.current?.scrollIntoView({ block: 'start' })
     } else if (sticky.current && latestMessage?.id !== activeId) {
       element.scrollTop = element.scrollHeight
     }
@@ -94,8 +106,8 @@ export function Conversation({
   async function send() {
     if (busy || sending || session.settingsMigration || !draft.trim()) return
     const text =
-      historyId && next && activeStep?.step
-        ? `About step ${stepIndex + 1}, “${activeStep.step.title}”: ${draft.trim()}`
+      historyId && next && activePage?.step
+        ? `About ${viewingOverview ? 'the PR overview' : `step ${stepNumber}`}, “${activePage.step.title}”: ${draft.trim()}`
         : draft.trim()
     setHistoryId('')
     setSending(true)
@@ -113,6 +125,21 @@ export function Conversation({
     composer.current?.focus()
   }
 
+  function selectPage(id: string) {
+    setHistoryId(id === latest?.id ? '' : id)
+  }
+
+  async function advance() {
+    if (viewingOverview && next) {
+      selectPage(next.id)
+      return
+    }
+    setHistoryId('')
+    setSending(true)
+    await perform(() => api.nextStep(session.id))
+    setSending(false)
+  }
+
   return (
     <div className={session.snapshot ? 'conversation guided-review' : 'conversation'}>
       <header className="conversation-header">
@@ -123,7 +150,6 @@ export function Conversation({
         <span className="conversation-command">
           {session.settings?.name || session.profileName || agentNames[session.harness]}
         </span>
-        <span className={`status-badge ${session.status}`}>{statusLabels[session.status]}</span>
       </header>
       {session.snapshot && (
         <nav className="review-nav" aria-label="Walkthrough navigation">
@@ -143,33 +169,20 @@ export function Conversation({
             </div>
             <span>{session.prUrl}</span>
           </div>
-          {!!steps.length && (
+          {!!pages.length && (
             <select
               aria-label="Walkthrough step"
               value={activeId}
-              onChange={(e) =>
-                setHistoryId(e.target.value === steps.at(-1)?.id ? '' : e.target.value)
-              }
+              onChange={(e) => selectPage(e.target.value)}
             >
-              {steps.map((m, i) => (
+              {pages.map((m, i) => (
                 <option key={m.id} value={m.id}>
-                  {i + 1}. {m.step?.title}
+                  {m.step?.kind === 'overview'
+                    ? 'Overview'
+                    : `${i + firstPageNumber}. ${m.step?.title}`}
                 </option>
               ))}
             </select>
-          )}
-          {!steps.at(-1)?.step?.final && (
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy || sending}
-              onClick={() => {
-                setHistoryId('')
-                void perform(() => api.nextStep(session.id))
-              }}
-            >
-              {next ? 'Continue from latest' : steps.length ? 'Next step' : 'Request first step'}
-            </button>
           )}
         </nav>
       )}
@@ -234,8 +247,9 @@ export function Conversation({
             message.step ? (
               <StepCard
                 key={message.id}
+                ref={message.id === activeId ? activeCard : undefined}
                 step={message.step}
-                number={stepIndex + 1}
+                number={stepNumber}
                 id={session.id}
                 api={api}
                 perform={perform}
@@ -247,7 +261,7 @@ export function Conversation({
               ) ? (
               message.state === 'running' ? (
                 <div key={message.id} className="notice-message">
-                  Preparing walkthrough step…
+                  {activePage ? 'Preparing walkthrough response…' : 'Preparing PR overview…'}
                 </div>
               ) : (
                 <details key={message.id} className="step-format-error">
@@ -319,48 +333,60 @@ export function Conversation({
             perform={perform}
           />
         ))}
-        <div className={`composer ${busy ? 'busy' : ''}`}>
-          <textarea
-            ref={composer}
-            value={draft}
-            aria-label="Message your agent"
-            placeholder={`Message ${agentNames[session.harness]}…`}
-            rows={2}
-            onChange={(e) => onDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void send()
-              }
-            }}
-          />
-          <div className="composer-bottom">
-            <span>
-              <AgentIcon harness={session.harness} size={14} />
-              {session.model ?? agentNames[session.harness]}
-            </span>
-            {busy ? (
-              <button
-                type="button"
-                className="stop-button"
-                aria-label="Stop turn"
-                onClick={() => void perform(() => api.interrupt(session.id))}
-              >
-                <Square size={12} fill="currentColor" />
-                Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="send-button"
-                aria-label="Send message"
-                disabled={!draft.trim() || sending || !!session.settingsMigration}
-                onClick={() => void send()}
-              >
-                <ArrowUp size={19} />
-              </button>
-            )}
+        <div className="composer-row">
+          <div className={`composer ${busy ? 'busy' : ''}`}>
+            <textarea
+              ref={composer}
+              value={draft}
+              aria-label="Message your agent"
+              placeholder={`Message ${agentNames[session.harness]}…`}
+              rows={2}
+              onChange={(e) => onDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  void send()
+                }
+              }}
+            />
+            <div className="composer-bottom">
+              <span>
+                <AgentIcon harness={session.harness} size={14} />
+                {session.model ?? agentNames[session.harness]}
+              </span>
+              {busy ? (
+                <button
+                  type="button"
+                  className="stop-button"
+                  aria-label="Stop turn"
+                  onClick={() => void perform(() => api.interrupt(session.id))}
+                >
+                  <Square size={12} fill="currentColor" />
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="send-button"
+                  aria-label="Send message"
+                  disabled={!draft.trim() || sending || !!session.settingsMigration}
+                  onClick={() => void send()}
+                >
+                  <ArrowUp size={19} />
+                </button>
+              )}
+            </div>
           </div>
+          {session.snapshot && (viewingOverview || !latest?.step?.final) && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy || sending || !!session.settingsMigration}
+              onClick={() => void advance()}
+            >
+              {advanceLabel}
+            </button>
+          )}
         </div>
         <div className="composer-hint">
           <span>
