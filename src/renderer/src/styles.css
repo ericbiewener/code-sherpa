@@ -980,6 +980,7 @@ svg {
 .reference-card pre code {
   display: block;
   min-width: max-content;
+  color: var(--syntax-text);
 }
 .code-line {
   display: block;
@@ -1044,6 +1045,23 @@ svg {
 .theme-choice select {
   flex: 1;
   min-width: 0;
+}
+[interestfor="theme-import-tip"] {
+  anchor-name: --theme-import-button;
+}
+#theme-import-tip {
+  position-anchor: --theme-import-button;
+  inset: auto;
+  top: anchor(bottom);
+  right: anchor(right);
+  margin: 4px 0 0;
+  width: 32ch;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
 }
 .theme-editor {
   margin-top: 16px;

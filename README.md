@@ -61,6 +61,10 @@ Sublime Text's Package Control also places Ayu and Dracula among its 100 most-in
 
 Select a starting palette and click **New theme**. Name it, adjust colors with the picker or enter six-digit hex values, then choose **Save and apply**. The preview shows how the colors work together in a code review. Custom themes appear under **My themes**, where **Edit theme** lets you revise or delete them.
 
+To bring over your current VS Code colors, run **Developer: Generate Color Theme From Current Settings** in VS Code's Command Palette and save the result as a JSON file. In Code Sherpa, choose **Settings → Appearance → Import VS Code theme**, select the file, then review the preview and choose **Save and apply**. [VS Code's color theme guide](https://code.visualstudio.com/api/extension-guides/color-theme#_create-a-new-color-theme)
+
+You can also select an extension's theme JSON or JSONC file, or a TextMate `.tmTheme` file. Keep referenced palettes and includes in the selected file's folder or its subfolders. The importer maps interface colors, diff backgrounds, and representative syntax colors into Sherpa's editable settings. Missing colors use a light or dark base palette. Once saved, the custom theme travels with your config.
+
 The active theme ID and custom color overrides live under `appearance` in the portable config. On upgrade, a previously selected Sherpa preset appears under **My themes**. Custom themes based on older presets keep their colors.
 
 ## Config

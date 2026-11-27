@@ -26,6 +26,7 @@ export function Settings({
       <ThemeSettings
         appearance={state.config.appearance}
         disabled={busy || !!state.configError}
+        onImport={api.importVSCodeTheme}
         onChange={async (change) => {
           await api.changeTheme(change)
           onState(await api.getState())

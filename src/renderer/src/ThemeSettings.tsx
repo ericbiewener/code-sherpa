@@ -1,4 +1,4 @@
-import { FileCode2, Pencil, Plus } from 'lucide-react'
+import { FileCode2, FileInput, Pencil, Plus } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import {
   type Appearance,
@@ -24,10 +24,12 @@ export function ThemeSettings({
   appearance,
   disabled,
   onChange,
+  onImport,
 }: {
   appearance?: Appearance
   disabled: boolean
   onChange: (change: ThemeChange) => Promise<void>
+  onImport: () => Promise<Omit<CustomTheme, 'id'> | null>
 }) {
   const active = resolveTheme(appearance)
   const custom = appearance?.customThemes?.find((theme) => theme.id === active.id)
@@ -40,12 +42,11 @@ export function ThemeSettings({
     setError('')
   }
 
-  async function change(input: ThemeChange) {
+  async function run(action: () => Promise<void>) {
     setBusy(true)
     setError('')
     try {
-      await onChange(input)
-      edit()
+      await action()
     } catch (cause) {
       setError(cleanError(cause))
     } finally {
@@ -53,27 +54,56 @@ export function ThemeSettings({
     }
   }
 
+  function change(input: ThemeChange) {
+    return run(async () => {
+      await onChange(input)
+      edit()
+    })
+  }
+
+  const actionsDisabled = disabled || busy || !!editing
   return (
     <section className="theme-settings" aria-labelledby="appearance-heading">
       <header className="settings-section-heading">
         <h2 id="appearance-heading">Appearance</h2>
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={disabled || busy || !!editing}
-          onClick={() =>
-            edit({ base: custom?.base ?? active.id, name: '', colors: custom?.colors ?? {} })
-          }
-        >
-          <Plus size={16} /> New theme
-        </button>
+        <div className="theme-choice-controls">
+          <button
+            type="button"
+            className="secondary-button"
+            aria-describedby="theme-import-tip"
+            {...{ interestfor: 'theme-import-tip' }}
+            disabled={actionsDisabled}
+            onClick={() =>
+              void run(async () => {
+                const draft = await onImport()
+                if (draft) edit(draft)
+              })
+            }
+          >
+            <FileInput size={16} /> Import VS Code theme
+          </button>
+          <span id="theme-import-tip" role="tooltip" popover="hint">
+            To import your current VS Code setup, run Developer: Generate Color Theme From Current
+            Settings in its Command Palette and save the JSON.
+          </span>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={actionsDisabled}
+            onClick={() =>
+              edit({ base: custom?.base ?? active.id, name: '', colors: custom?.colors ?? {} })
+            }
+          >
+            <Plus size={16} /> New theme
+          </button>
+        </div>
       </header>
       <div className="theme-choice">
         <label htmlFor="active-theme">Color theme</label>
         <div className="theme-choice-controls">
           <select
             id="active-theme"
-            disabled={disabled || busy || !!editing}
+            disabled={actionsDisabled}
             value={active.id}
             onChange={(event) => void change({ action: 'select', id: event.target.value })}
           >

@@ -219,6 +219,75 @@ test('built-in and custom themes apply to the app, persist across restarts, and 
   await expect(theme().locator('option')).toHaveCount(11)
 })
 
+test('previews a VS Code import and saves an editable theme independent of the file', async () => {
+  const select = page.getByLabel('Color theme', { exact: true })
+  const importButton = page.getByRole('button', { name: 'Import VS Code theme' })
+  const tip = page.getByRole('tooltip')
+  await importButton.hover()
+  await expect(tip).toBeVisible()
+  const buttonBox = await importButton.boundingBox()
+  const tipBox = await tip.boundingBox()
+  if (!buttonBox || !tipBox) throw new Error('Expected visible import button and tooltip')
+  expect(tipBox.y - (buttonBox.y + buttonBox.height)).toBeCloseTo(4, 0)
+  expect(tipBox.x + tipBox.width).toBeCloseTo(buttonBox.x + buttonBox.width, 0)
+  await expect(tip).toHaveText(
+    'To import your current VS Code setup, run Developer: Generate Color Theme From Current Settings in its Command Palette and save the JSON.',
+  )
+  await page.mouse.move(0, 0)
+  await expect(tip).toBeHidden()
+  await page.getByRole('button', { name: 'New theme', exact: true }).focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(importButton).toBeFocused()
+  await expect(tip).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tip).toBeHidden()
+  const file = join(directory, 'Coast.jsonc')
+  async function pick(paths: string[]) {
+    await app.evaluate(({ dialog }, filePaths) => {
+      dialog.showOpenDialog = async () => ({ canceled: !filePaths.length, filePaths })
+    }, paths)
+    await importButton.click()
+  }
+  await pick([])
+  await expect(select).toBeEnabled()
+  await expect(page.getByLabel('Theme name')).toHaveCount(0)
+  await writeFile(file, '{}')
+  await pick([file])
+  await expect(page.getByRole('alert')).toContainText('no colors')
+  await expect(select).toHaveValue('github-dark-default')
+
+  await writeFile(
+    file,
+    JSON.stringify({
+      colors: { 'editor.background': '#f5f9ff', 'editor.foreground': '#123' },
+      tokenColors: [{ scope: 'comment', settings: { foreground: '#528' } }],
+    }),
+  )
+  await pick([file])
+  await expect(page.getByLabel('Theme name')).toHaveValue('Coast')
+  await expect(page.getByRole('figure', { name: 'Theme preview' })).toHaveCSS(
+    'background-color',
+    'rgb(245, 249, 255)',
+  )
+  await expect(select).toHaveValue('github-dark-default')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(select.locator('optgroup[label="My themes"]')).toHaveCount(0)
+  await pick([file])
+  await page.getByLabel('Theme name').fill('Coastal review')
+  await page.getByRole('button', { name: 'Save and apply' }).click()
+  await expect(select.locator('option:checked')).toHaveText('Coastal review')
+  await rm(file)
+  await app.close()
+  await launch()
+  await expect(
+    page.getByLabel('Color theme', { exact: true }).locator('option:checked'),
+  ).toHaveText('Coastal review')
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+  await page.getByRole('button', { name: 'Edit theme' }).click()
+  await page.getByText('Syntax highlighting', { exact: true }).click()
+  await expect(page.getByLabel('Comments', { exact: true })).toHaveValue('#552288')
+})
+
 async function hoverIndexMarker(marker: Locator) {
   await page.mouse.move(0, 0)
   await expect(marker.locator('span')).toBeHidden()

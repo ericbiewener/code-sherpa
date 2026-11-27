@@ -18,6 +18,7 @@ import { ConfigStore, configFilePath, defaultConfig } from './config'
 import { shellEnvironment } from './discovery'
 import { SessionManager } from './session-manager'
 import { SessionStore } from './store'
+import { importVSCodeTheme } from './vscode-theme'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
 const backgroundTest = process.env.SHERPA_E2E_BACKGROUND === '1'
@@ -83,6 +84,15 @@ else {
       }
       handle('sherpa:state', () => manager?.snapshot())
       handle('sherpa:theme', async (input) => applyConfig(await configStore.changeTheme(input)))
+      handle('sherpa:import-vscode-theme', async () => {
+        if (!window) return null
+        const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+          title: 'Import VS Code theme',
+          properties: ['openFile'],
+          filters: [{ name: 'Color theme', extensions: ['json', 'jsonc', 'tmTheme'] }],
+        })
+        return canceled || !filePaths[0] ? null : importVSCodeTheme(filePaths[0])
+      })
       handle('sherpa:profile-add', async (input) => {
         applyConfig(await configStore.addProfile(agentSettingsSchema.parse(input)))
       })

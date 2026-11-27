@@ -1,4 +1,4 @@
-import type { Appearance, ThemeChange } from './themes'
+import type { Appearance, CustomTheme, ThemeChange } from './themes'
 import type { CodeLine, CodeRef, Snapshot, WalkthroughStep } from './walkthrough'
 export const harnesses = ['codex', 'claude', 'pi'] as const
 export type Harness = (typeof harnesses)[number]
@@ -148,6 +148,7 @@ export interface AppState {
 export interface SherpaAPI {
   getState(): Promise<AppState>
   changeTheme(change: ThemeChange): Promise<void>
+  importVSCodeTheme(): Promise<Omit<CustomTheme, 'id'> | null>
   addProfile(settings: AgentSettings): Promise<void>
   cloneProfile(id: string): Promise<string>
   updateProfile(id: string, settings: AgentSettings): Promise<void>
