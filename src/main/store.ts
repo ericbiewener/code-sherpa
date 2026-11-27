@@ -9,6 +9,7 @@ import { snapshotSchema, stepSchema } from '../shared/walkthrough'
 const itemSchema = z.object({
   id: z.string(),
   step: stepSchema.optional(),
+  walkthroughRequest: z.boolean().optional(),
   role: z.enum(['user', 'assistant', 'tool', 'notice']),
   text: z.string(),
   title: z.string().optional(),

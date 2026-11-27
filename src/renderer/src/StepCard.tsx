@@ -1,5 +1,5 @@
-import { ExternalLink } from 'lucide-react'
-import { type Ref, useEffect, useState } from 'react'
+import { ExternalLink, MessageSquarePlus } from 'lucide-react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { SherpaAPI } from '../../shared/types'
@@ -10,6 +10,7 @@ import type { HighlightedCodeLine } from './syntax'
 import { cleanError } from './ui'
 
 type Actions = { api: SherpaAPI; perform: Perform }
+type ReferenceActions = Actions & { onAddReference: (location: string) => void }
 export function MessageMarkdown({ text, api, perform }: Actions & { text: string }) {
   return (
     <Markdown
@@ -35,15 +36,21 @@ export function MessageMarkdown({ text, api, perform }: Actions & { text: string
 }
 
 export function StepCard({
-  ref,
+  children,
   step,
   number,
   id,
   api,
   perform,
-}: Actions & { ref?: Ref<HTMLElement>; step: WalkthroughStep; number: number; id: string }) {
+  onAddReference,
+}: ReferenceActions & {
+  children?: ReactNode
+  step: WalkthroughStep
+  number: number
+  id: string
+}) {
   return (
-    <article ref={ref} className="review-step message assistant">
+    <article className="review-step message assistant">
       <header>
         <span>
           {step.kind === 'overview'
@@ -67,13 +74,21 @@ export function StepCard({
           {!!block.codeRefs.length && (
             <div className="review-references">
               {block.codeRefs.map((ref, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: Each reference has a fixed position in its block.
-                <ReferenceCard key={i} reference={ref} id={id} api={api} perform={perform} />
+                <ReferenceCard
+                  // biome-ignore lint/suspicious/noArrayIndexKey: Each reference has a fixed position in its block.
+                  key={i}
+                  reference={ref}
+                  id={id}
+                  api={api}
+                  perform={perform}
+                  onAddReference={onAddReference}
+                />
               ))}
             </div>
           )}
         </section>
       ))}
+      {children}
     </article>
   )
 }
@@ -83,17 +98,23 @@ function ReferenceCard({
   id,
   api,
   perform,
-}: Actions & { reference: CodeRef; id: string }) {
+  onAddReference,
+}: ReferenceActions & { reference: CodeRef; id: string }) {
+  const location = `${reference.path}:${reference.startLine}–${reference.endLine}`
   const key = JSON.stringify(reference)
+  const figure = useRef<HTMLElement>(null)
   const [lines, setLines] = useState<HighlightedCodeLine[]>()
   const [error, setError] = useState('')
   useEffect(() => {
+    const element = figure.current
+    if (!element) return
     let active = true
     setLines(undefined)
     setError('')
     const ref: CodeRef = JSON.parse(key)
-    void api.readReference(id, ref).then(
-      async (rows) => {
+    async function load() {
+      try {
+        const rows = await api.readReference(id, ref)
         if (!active) return
         setLines(rows)
         try {
@@ -103,22 +124,37 @@ function ReferenceCard({
         } catch {
           // Keep the plain code visible if the highlighter cannot load.
         }
-      },
-      (e) => {
+      } catch (e) {
         if (active) setError(cleanError(e))
+      }
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        observer.disconnect()
+        void load()
       },
+      { root: element.closest('.transcript'), rootMargin: '400px 0px' },
     )
+    observer.observe(element)
     return () => {
       active = false
+      observer.disconnect()
     }
   }, [id, key, api])
   return (
-    <figure className="reference-card">
+    <figure className="reference-card" data-code-reference={location} ref={figure}>
       <figcaption>
         <span className="ref-revision">{reference.commit}</span>
-        <code>
-          {reference.path}:{reference.startLine}–{reference.endLine}
-        </code>
+        <code>{location}</code>
+        <button
+          type="button"
+          aria-label={`Add ${location} to chat`}
+          title="Add to chat (⌘L adds the most visible reference)"
+          onClick={() => onAddReference(location)}
+        >
+          <MessageSquarePlus size={15} />
+        </button>
         <button
           type="button"
           aria-label={`Open ${reference.path} in VS Code`}

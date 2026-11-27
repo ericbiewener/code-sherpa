@@ -42,6 +42,7 @@ export type SessionStatus = 'idle' | 'starting' | 'running' | 'waiting' | 'error
 
 export interface TranscriptItem {
   step?: WalkthroughStep
+  walkthroughRequest?: boolean
   id: string
   role: 'user' | 'assistant' | 'tool' | 'notice'
   text: string

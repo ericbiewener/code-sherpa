@@ -287,6 +287,7 @@ export class SessionManager {
       id: randomUUID(),
       role: 'user',
       text: label ?? text,
+      walkthroughRequest: session.snapshot ? label !== undefined : undefined,
       createdAt: Date.now(),
     })
     if (session.title === 'New conversation') session.title = text.replace(/\s+/g, ' ').slice(0, 70)

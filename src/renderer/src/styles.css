@@ -409,6 +409,12 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.transcript-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
 .transcript {
   flex: 1;
   overflow-y: auto;
@@ -572,14 +578,6 @@ svg {
 }
 .session-error p {
   margin-bottom: 0;
-}
-.jump-bottom {
-  position: absolute;
-  bottom: 190px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--bg);
-  font-size: 12px;
 }
 .composer-area {
   width: min(816px, 100%);
@@ -807,6 +805,89 @@ svg {
 
 .guided-review .transcript-inner {
   max-width: 1440px;
+  padding-inline-end: 52px;
+}
+.guided-review .transcript {
+  container-type: size;
+}
+.transcript-section {
+  display: flow-root;
+  scroll-margin-block-start: 24px;
+}
+/* Leave enough room to bring even a short final step to the top of the transcript. */
+.transcript-section[data-page-id]:last-child {
+  min-block-size: calc(100cqh - 48px);
+}
+.step-index {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-height: calc(100% - 16px);
+  max-width: min(24rem, 70%);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: 6px;
+}
+.step-index button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  flex: 0 1 18px;
+  min-height: 5px;
+  padding: 0 8px;
+  gap: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: right;
+}
+.step-index button::after {
+  content: "";
+  width: 8px;
+  height: 2px;
+  flex: none;
+  background: currentColor;
+  opacity: 0.6;
+}
+.step-index button[aria-current="step"],
+.step-index button:hover,
+.step-index button:focus-visible {
+  color: var(--text);
+}
+.step-index button[aria-current="step"]::after {
+  opacity: 1;
+}
+.step-index button:focus-visible {
+  outline-offset: -2px;
+}
+.step-index-label {
+  display: none;
+  overflow-wrap: anywhere;
+}
+.step-index:where([data-expanded]) {
+  top: 0;
+  transform: none;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 1px var(--border),
+    -2px 3px 8px #0008,
+    -6px 10px 28px #0009;
+}
+.step-index:where([data-expanded]) button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding-block: 8px;
+  line-height: 20px;
+}
+.step-index:where([data-expanded]) .step-index-label {
+  display: block;
 }
 .guided-review .composer-area {
   width: min(1200px, 100%);
@@ -833,10 +914,6 @@ svg {
   color: var(--muted);
   font-size: 12px;
 }
-.review-nav select {
-  min-width: 0;
-  max-width: 38%;
-}
 .review-heading {
   display: flex;
   align-items: center;
@@ -856,9 +933,6 @@ svg {
 .checkout-link:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.review-step {
-  scroll-margin-block-start: 32px;
 }
 .review-step header {
   margin-bottom: 20px;
@@ -886,6 +960,12 @@ svg {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+@media (width > 760px) {
+  .review-row:not(.prose-only) > .message-content {
+    position: sticky;
+    top: 20px;
+  }
+}
 .reference-card {
   margin: 0 0 10px;
   border: 1px solid var(--border);
@@ -902,13 +982,25 @@ svg {
   font-size: 12px;
 }
 .reference-card figcaption code {
-  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .reference-card figcaption button {
   display: grid;
   place-items: center;
+  flex: none;
   padding: 4px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+.reference-card figcaption button:hover,
+.reference-card figcaption button:focus-visible {
+  background: #ffffff0e;
+  color: var(--text);
+}
+.reference-card figcaption button:last-child {
+  margin-inline-start: auto;
 }
 .ref-revision {
   color: var(--accent);
@@ -918,7 +1010,6 @@ svg {
   margin: 0;
   padding: 8px 0;
   overflow: auto;
-  max-height: 55vh;
   font-size: 12px;
   line-height: 1.6;
   tab-size: 4;

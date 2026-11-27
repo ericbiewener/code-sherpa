@@ -1,5 +1,4 @@
 import {
-  ArrowDown,
   ArrowLeft,
   ArrowUp,
   Check,
@@ -14,7 +13,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   Interaction,
   InteractionReply,
@@ -26,6 +25,8 @@ import type {
 import type { Perform } from './App'
 import { MessageMarkdown, StepCard } from './StepCard'
 import { AgentIcon, agentNames } from './ui'
+import { WalkthroughIndex } from './WalkthroughIndex'
+import { walkthroughSections } from './walkthroughTranscript'
 
 interface Props {
   profiles: ProfileInfo[]
@@ -37,6 +38,29 @@ interface Props {
   onBack: () => void
   backLabel: string
   navigating: boolean
+}
+
+function mostVisibleReference(transcript: HTMLElement) {
+  const viewport = transcript.getBoundingClientRect()
+  let bestRatio = 0
+  let location: string | undefined
+  for (const card of transcript.querySelectorAll<HTMLElement>('[data-code-reference]')) {
+    const rect = card.getBoundingClientRect()
+    const width =
+      Math.min(rect.right, viewport.right, window.innerWidth) -
+      Math.max(rect.left, viewport.left, 0)
+    const height =
+      Math.min(rect.bottom, viewport.bottom, window.innerHeight) -
+      Math.max(rect.top, viewport.top, 0)
+    if (width <= 0 || height <= 0) continue
+    const ratio = (width * height) / (rect.width * rect.height)
+    if (ratio > bestRatio) {
+      bestRatio = ratio
+      location = card.dataset.codeReference
+      if (ratio === 1) break
+    }
+  }
+  return location
 }
 
 export function Conversation({
@@ -52,46 +76,65 @@ export function Conversation({
 }: Props) {
   const [sending, setSending] = useState(false)
   const [replacementProfile, setReplacementProfile] = useState('')
-  const [atBottom, setAtBottom] = useState(true)
   const scroll = useRef<HTMLDivElement>(null)
-  const activeCard = useRef<HTMLElement>(null)
+  const [readingId, setReadingId] = useState<string>()
   const composer = useRef<HTMLTextAreaElement>(null)
   const sticky = useRef(true)
+  const guided = !!session.snapshot
   const busy = ['starting', 'running', 'waiting'].includes(session.status)
 
-  const pages = session.messages.filter((m) => m.step && m.step.kind !== 'answer')
-  const [historyId, setHistoryId] = useState('')
+  const sections = useMemo(
+    () =>
+      guided
+        ? walkthroughSections(session.messages)
+        : [{ page: undefined, messages: session.messages }],
+    [guided, session.messages],
+  )
+  const pages = sections.flatMap(({ page }) => (page ? [page] : []))
   const latest = pages.at(-1)
-  const selectedIndex = pages.findIndex((m) => m.id === historyId)
-  const pageIndex = selectedIndex < 0 ? pages.length - 1 : selectedIndex
-  const activePage = pages[pageIndex]
-  const firstPageNumber = pages[0]?.step?.kind === 'overview' ? 0 : 1
-  const stepNumber = pageIndex + firstPageNumber
-  const viewingOverview = activePage?.step?.kind === 'overview'
-  const previousPage = pages[pageIndex - 1]
-  const firstVisiblePage = previousPage?.step?.kind === 'overview' ? previousPage : activePage
-  const start = firstVisiblePage ? session.messages.indexOf(firstVisiblePage) : 0
-  const next = pages[pageIndex + 1]
-  let advanceLabel = 'Next step'
-  if (viewingOverview) advanceLabel = 'Begin walkthrough'
-  else if (!latest) advanceLabel = 'Request overview'
-  else if (next) advanceLabel = 'Continue from latest'
-  const visible = session.snapshot
-    ? session.messages.slice(start, next ? session.messages.indexOf(next) : undefined)
-    : session.messages
-  const activeId = activePage?.id
-  const previousStep = useRef<string | undefined>(undefined)
-  const latestMessage = visible.at(-1)
+  const activePage = pages.find((page) => page.id === readingId) ?? latest
+  const readingHistory = activePage !== latest
+  const viewingOverview = activePage?.number === 0
+  const latestId = latest?.id
+  const previousLatest = useRef<string>(undefined)
+  const latestMessage = sections.at(-1)?.messages.at(-1)
+  const jumpToPage = useCallback((id: string) => {
+    document.getElementById(`walkthrough-page-${id}`)?.scrollIntoView({ block: 'start' })
+    setReadingId(id)
+  }, [])
+
+  const updateReadingPosition = useCallback(() => {
+    const element = scroll.current
+    if (!element?.clientHeight) return
+    const threshold = element.getBoundingClientRect().top + Math.min(64, element.clientHeight / 3)
+    const cards = element.querySelectorAll<HTMLElement>('[data-page-id]')
+    let current = cards[0]
+    for (const card of cards) {
+      if (card.getBoundingClientRect().top > threshold) break
+      current = card
+    }
+    setReadingId(current?.dataset.pageId)
+  }, [])
+
   useLayoutEffect(() => {
     const element = scroll.current
-    if (!element) return
-    if (activeId && previousStep.current !== activeId) {
-      activeCard.current?.scrollIntoView({ block: 'start' })
-    } else if (sticky.current && latestMessage?.id !== activeId) {
+    if (!element?.clientHeight) return
+    if (latestId && previousLatest.current !== latestId) {
+      if (!previousLatest.current || sticky.current) jumpToPage(latestId)
+    } else if (sticky.current && latestMessage?.id !== latestId) {
       element.scrollTop = element.scrollHeight
     }
-    previousStep.current = activeId
-  }, [activeId, latestMessage])
+    previousLatest.current = latestId
+  }, [latestId, latestMessage, jumpToPage])
+
+  useEffect(() => {
+    const element = scroll.current
+    if (!guided || !element) return
+    const observer = new ResizeObserver(updateReadingPosition)
+    observer.observe(element)
+    if (element.firstElementChild) observer.observe(element.firstElementChild)
+    return () => observer.disconnect()
+  }, [guided, updateReadingPosition])
 
   useEffect(() => {
     if (composer.current) {
@@ -103,13 +146,41 @@ export function Conversation({
     composer.current?.focus()
   }, [])
 
+  const addReference = useCallback((location: string) => {
+    const input = composer.current
+    if (!input) return
+    let fence = '`'
+    while (location.includes(fence)) fence += '`'
+    const content = fence.length === 1 ? location : ` ${location} `
+    input.focus({ preventScroll: true })
+    // Use Chromium's native text edit so the composer keeps its selection and undo history.
+    document.execCommand('insertText', false, `${fence}${content}${fence}`)
+  }, [])
+
+  useEffect(() => {
+    if (!guided) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (
+        !event.metaKey ||
+        event.key.toLowerCase() !== 'l' ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.isComposing
+      )
+        return
+      const location = scroll.current && mostVisibleReference(scroll.current)
+      if (!location) return
+      event.preventDefault()
+      if (!event.repeat) addReference(location)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [guided, addReference])
+
   async function send() {
-    if (busy || sending || session.settingsMigration || !draft.trim()) return
-    const text =
-      historyId && next && activePage?.step
-        ? `About ${viewingOverview ? 'the PR overview' : `step ${stepNumber}`}, “${activePage.step.title}”: ${draft.trim()}`
-        : draft.trim()
-    setHistoryId('')
+    const text = draft.trim()
+    if (busy || sending || session.settingsMigration || !text) return
     setSending(true)
     sticky.current = true
     onDraft('')
@@ -125,20 +196,39 @@ export function Conversation({
     composer.current?.focus()
   }
 
-  function selectPage(id: string) {
-    setHistoryId(id === latest?.id ? '' : id)
-  }
-
   async function advance() {
-    if (viewingOverview && next) {
-      selectPage(next.id)
-      return
-    }
-    setHistoryId('')
+    sticky.current = true
+    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
     setSending(true)
     await perform(() => api.nextStep(session.id))
     setSending(false)
   }
+
+  const firstStep = pages.find((page) => page.number === 1)
+  const beginButton = (
+    <button
+      type="button"
+      className="secondary-button"
+      disabled={busy || sending || !!session.settingsMigration}
+      onClick={() => (firstStep ? jumpToPage(firstStep.id) : void advance())}
+    >
+      Begin walkthrough
+    </button>
+  )
+  const advanceButton =
+    session.snapshot &&
+    (viewingOverview
+      ? beginButton
+      : !latest?.final && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={busy || sending || !!session.settingsMigration}
+            onClick={() => void advance()}
+          >
+            {!latest ? 'Request overview' : readingHistory ? 'Continue from latest' : 'Next step'}
+          </button>
+        ))
 
   return (
     <div className={session.snapshot ? 'conversation guided-review' : 'conversation'}>
@@ -152,7 +242,7 @@ export function Conversation({
         </span>
       </header>
       {session.snapshot && (
-        <nav className="review-nav" aria-label="Walkthrough navigation">
+        <div className="review-nav">
           <div>
             <div className="review-heading">
               <strong>{session.snapshot.title}</strong>
@@ -169,22 +259,7 @@ export function Conversation({
             </div>
             <span>{session.prUrl}</span>
           </div>
-          {!!pages.length && (
-            <select
-              aria-label="Walkthrough step"
-              value={activeId}
-              onChange={(e) => selectPage(e.target.value)}
-            >
-              {pages.map((m, i) => (
-                <option key={m.id} value={m.id}>
-                  {m.step?.kind === 'overview'
-                    ? 'Overview'
-                    : `${i + firstPageNumber}. ${m.step?.title}`}
-                </option>
-              ))}
-            </select>
-          )}
-        </nav>
+        </div>
       )}
       {session.settingsMigration && (
         <form
@@ -232,98 +307,101 @@ export function Conversation({
           </button>
         </form>
       )}
-      <div
-        className="transcript"
-        ref={scroll}
-        onScroll={() => {
-          const element = scroll.current
-          if (!element) return
-          sticky.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100
-          setAtBottom(sticky.current)
-        }}
-      >
-        <div className="transcript-inner">
-          {visible.map((message) =>
-            message.step ? (
-              <StepCard
-                key={message.id}
-                ref={message.id === activeId ? activeCard : undefined}
-                step={message.step}
-                number={stepNumber}
-                id={session.id}
-                api={api}
-                perform={perform}
-              />
-            ) : session.snapshot &&
-              message.role === 'assistant' &&
-              /^\s*(?:```(?:json|walkthrough)?\s*)?\{\s*"(?:title|step|kind)"/i.test(
-                message.text,
-              ) ? (
-              message.state === 'running' ? (
-                <div key={message.id} className="notice-message">
-                  {activePage ? 'Preparing walkthrough response…' : 'Preparing PR overview…'}
-                </div>
-              ) : (
-                <details key={message.id} className="step-format-error">
-                  <summary>This step could not be displayed. View the agent’s response</summary>
-                  <pre>{message.text}</pre>
-                  <button
-                    type="button"
-                    className="secondary-button"
-                    disabled={busy}
-                    onClick={() =>
-                      void perform(() =>
-                        api.sendMessage(
-                          session.id,
-                          'Resend the last explanation using the walkthrough JSON format and valid code references.',
-                        ),
-                      )
-                    }
-                  >
-                    Request corrected step
-                  </button>
-                </details>
-              )
-            ) : (
-              <Message
-                key={message.id}
-                message={message}
-                harness={session.harness}
-                api={api}
-                perform={perform}
-              />
-            ),
-          )}
-          {busy && !session.interactions.length && (
-            <div className="working-indicator">
-              <Loader2 size={14} className="spin" />
-              {session.status === 'starting'
-                ? 'Connecting to your agent…'
-                : `${agentNames[session.harness]} is working…`}
-            </div>
-          )}
-          {session.error && (
-            <div className="session-error" role="alert">
-              <strong>The session needs attention</strong>
-              <pre>{session.error}</pre>
-              <p>Check your CLI login or configuration, then send a message to reconnect.</p>
-            </div>
-          )}
-        </div>
-      </div>
-      {!atBottom && (
-        <button
-          type="button"
-          className="jump-bottom secondary-button"
-          onClick={() => {
-            sticky.current = true
-            scroll.current?.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' })
+      <div className="transcript-pane">
+        <div
+          className="transcript"
+          ref={scroll}
+          onScroll={({ currentTarget: element }) => {
+            sticky.current = element.scrollHeight - element.scrollTop - element.clientHeight < 100
+            updateReadingPosition()
           }}
         >
-          <ArrowDown size={14} />
-          Latest activity
-        </button>
-      )}
+          <div className="transcript-inner">
+            {sections.map(({ page, messages }, index) => (
+              <div
+                className="transcript-section"
+                key={page?.id ?? 'preamble'}
+                data-page-id={page?.id}
+                id={page ? `walkthrough-page-${page.id}` : undefined}
+              >
+                {messages.map((message) =>
+                  message.step ? (
+                    <StepCard
+                      key={message.id}
+                      step={message.step}
+                      number={page?.number ?? 0}
+                      id={session.id}
+                      api={api}
+                      perform={perform}
+                      onAddReference={addReference}
+                    >
+                      {message.step.kind === 'overview' && beginButton}
+                    </StepCard>
+                  ) : session.snapshot &&
+                    message.role === 'assistant' &&
+                    /^\s*(?:```(?:json|walkthrough)?\s*)?\{\s*"(?:title|step|kind)"/i.test(
+                      message.text,
+                    ) ? (
+                    message.state === 'running' ? (
+                      <div key={message.id} className="notice-message">
+                        {activePage ? 'Preparing walkthrough response…' : 'Preparing PR overview…'}
+                      </div>
+                    ) : (
+                      <details key={message.id} className="step-format-error">
+                        <summary>
+                          This step could not be displayed. View the agent’s response
+                        </summary>
+                        <pre>{message.text}</pre>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={busy}
+                          onClick={() =>
+                            void perform(() =>
+                              api.sendMessage(
+                                session.id,
+                                'Resend the last explanation using the walkthrough JSON format and valid code references.',
+                              ),
+                            )
+                          }
+                        >
+                          Request corrected step
+                        </button>
+                      </details>
+                    )
+                  ) : (
+                    <Message
+                      key={message.id}
+                      message={message}
+                      harness={session.harness}
+                      api={api}
+                      perform={perform}
+                    />
+                  ),
+                )}
+                {index === sections.length - 1 && busy && !session.interactions.length && (
+                  <div className="working-indicator">
+                    <Loader2 size={14} className="spin" />
+                    {session.status === 'starting'
+                      ? 'Connecting to your agent…'
+                      : `${agentNames[session.harness]} is working…`}
+                  </div>
+                )}
+                {index === sections.length - 1 && session.error && (
+                  <div className="session-error" role="alert">
+                    <strong>The session needs attention</strong>
+                    <pre>{session.error}</pre>
+                    <p>Check your CLI login or configuration, then send a message to reconnect.</p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+        {!!pages.length && (
+          <WalkthroughIndex pages={pages} currentId={activePage?.id} onSelect={jumpToPage} />
+        )}
+      </div>
       <div className="composer-area">
         {session.interactions.map((interaction) => (
           <InteractionCard
@@ -377,16 +455,7 @@ export function Conversation({
               )}
             </div>
           </div>
-          {session.snapshot && (viewingOverview || !latest?.step?.final) && (
-            <button
-              type="button"
-              className="secondary-button"
-              disabled={busy || sending || !!session.settingsMigration}
-              onClick={() => void advance()}
-            >
-              {advanceLabel}
-            </button>
-          )}
+          {advanceButton}
         </div>
         <div className="composer-hint">
           <span>

@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process'
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { _electron, type ElectronApplication, expect, type Page, test } from '@playwright/test'
+import {
+  _electron,
+  type ElectronApplication,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from '@playwright/test'
 
 let app: ElectronApplication
 let page: Page
@@ -157,6 +164,23 @@ async function send(text: string) {
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
 }
 
+async function hoverIndexMarker(marker: Locator) {
+  await page.mouse.move(0, 0)
+  await expect(marker.locator('span')).toBeHidden()
+  const measure = () =>
+    marker.evaluate((button) => {
+      const rect = button.getBoundingClientRect()
+      return { center: rect.top + rect.height / 2, height: rect.height }
+    })
+  const before = await measure()
+  await marker.hover()
+  await expect(marker.locator('span')).toBeVisible()
+  const after = await measure()
+  expect(after.height).toBeGreaterThan(before.height + 8)
+  expect(Math.abs(after.center - before.center)).toBeLessThanOrEqual(1)
+  expect(await marker.evaluate((button) => button.matches(':hover'))).toBe(true)
+}
+
 async function expectNativeResume(command: string, resumeId: string | undefined, count: number) {
   expect(resumeId).toBeTruthy()
   if (command === 'codex') {
@@ -200,10 +224,21 @@ for (const [command, name] of [
     await expect(
       page.getByText('The PR changes the fallback from zero to one for all callers.'),
     ).toBeVisible()
-    await expect(page.getByLabel('Walkthrough step').locator('option')).toHaveText(['Overview'])
-    const begin = page.getByRole('button', { name: 'Begin walkthrough' })
+    const overviewLabel = `Overview · ${overviewTitle}`
+    const index = page.getByRole('navigation', { name: 'Walkthrough steps' })
+    await expect(index.getByRole('button')).toHaveCount(1)
+    await expect(index.getByRole('button', { name: overviewLabel })).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
+    const begin = page.getByRole('button', { name: 'Begin walkthrough', exact: true })
+    await expect(begin).toHaveCount(2)
+    const overviewBegin = page
+      .getByRole('article')
+      .filter({ has: page.getByRole('heading', { name: overviewTitle }) })
+      .locator(begin)
     const composer = await page.locator('.composer').boundingBox()
-    const button = await begin.boundingBox()
+    const button = await page.locator('.composer-area').locator(begin).boundingBox()
     if (!button || !composer) throw new Error('Expected the button and chatbox to be visible')
     expect(button.x).toBeGreaterThanOrEqual(composer.x + composer.width)
     expect(button.y).toBeLessThan(composer.y + composer.height)
@@ -212,7 +247,7 @@ for (const [command, name] of [
     await send(overviewQuestion)
     await expect(page.locator('.message.assistant').last()).toContainText(`Hello from ${name}`)
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
-    await begin.click()
+    await overviewBegin.click()
     const firstStep = page.getByRole('heading', { name: 'Resolve configuration' })
     await expect(firstStep).toBeInViewport()
     await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
@@ -236,6 +271,9 @@ for (const [command, name] of [
     ).toHaveCount(2)
     if (command === 'codex') await page.screenshot({ path: 'test-results/walkthrough-step.png' })
     const transcript = page.locator('.transcript')
+    await expect(
+      transcript.locator('.message.user').getByText('Begin walkthrough', { exact: true }),
+    ).toHaveCount(0)
     const overview = transcript.getByRole('heading', { name: overviewTitle })
     await expect(transcript.getByRole('heading', { level: 2 })).toHaveText([
       overviewTitle,
@@ -244,9 +282,11 @@ for (const [command, name] of [
     await expect(overview).not.toBeInViewport()
     await transcript.evaluate((element) => element.scrollTo({ top: 0 }))
     await expect(overview).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Latest activity' })).toHaveCount(0)
     await expect(transcript.getByText(overviewQuestion, { exact: true })).toBeVisible()
-    await expect(page.getByLabel('Walkthrough step').locator('option:checked')).toHaveText(
-      '1. Resolve configuration',
+    await expect(index.getByRole('button', { name: overviewLabel })).toHaveAttribute(
+      'aria-current',
+      'step',
     )
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const first = (await getState()).sessions[0]
@@ -263,6 +303,11 @@ for (const [command, name] of [
     await expect(savedWalkthrough).toBeEnabled()
     await savedWalkthrough.press('Enter')
     await expect(firstStep).toBeInViewport()
+    await transcript.evaluate((element) => element.scrollTo({ top: 0 }))
+    await expect(index.getByRole('button', { name: overviewLabel })).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
     await send('Explain the tests.')
     await expect(page.getByRole('heading', { name: 'Coverage today' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
@@ -288,19 +333,39 @@ for (const [command, name] of [
     await expect(page.getByText('Explain the tests.', { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Coverage today' })).toBeVisible()
     await page.getByRole('button', { name: 'Next step' }).click()
-    await expect(page.getByRole('heading', { name: 'Test the fallback' })).toBeVisible()
-    const selector = page.getByLabel('Walkthrough step')
-    await expect(selector.locator('option')).toHaveText([
-      'Overview',
-      '1. Resolve configuration',
-      '2. Test the fallback',
-    ])
-    await selector.selectOption({ label: 'Overview' })
-    await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
-    await page.getByRole('button', { name: 'Begin walkthrough' }).click()
+    const secondStep = page.getByRole('heading', { name: 'Test the fallback' })
+    await expect(secondStep).toBeInViewport()
+    const reopenedIndex = page.getByRole('navigation', { name: 'Walkthrough steps' })
+    const links = reopenedIndex.getByRole('button')
+    const labels = [overviewLabel, 'Step 1 · Resolve configuration', 'Step 2 · Test the fallback']
+    await expect(links).toHaveText(labels)
+    await expect(links.last()).toHaveAttribute('aria-current', 'step')
+    await expect(reopenedIndex.getByText(overviewLabel)).toBeHidden()
+    await hoverIndexMarker(links.first())
+    for (const label of labels) await expect(reopenedIndex.getByText(label)).toBeVisible()
+    await links.first().click()
+    await expect(page.getByRole('heading', { name: overviewTitle })).toBeInViewport()
+    const reopenedTranscript = page.locator('.transcript')
+    await reopenedTranscript.evaluate((element) => element.scrollTo({ top: element.scrollHeight }))
+    await expect(secondStep).toBeInViewport()
+    await expect(links.last()).toHaveAttribute('aria-current', 'step')
+    await page.mouse.move(0, 0)
+    await links.first().press('Enter')
+    await expect(reopenedIndex.getByText(labels[1])).toBeVisible()
+    await expect(links.first()).toHaveAttribute('aria-current', 'step')
+    await page.locator('.composer-area').getByRole('button', { name: 'Begin walkthrough' }).click()
+    await expect(links.nth(1)).toHaveAttribute('aria-current', 'step')
     await expect(page.getByText('Explain the tests.', { exact: true })).toBeVisible()
-    await expect(selector.locator('option')).toHaveCount(3)
+    await expect(
+      page.locator('.transcript').getByText('Continue walkthrough', { exact: true }),
+    ).toHaveCount(0)
+    await expect(links).toHaveCount(3)
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
+    const earlierStepQuestion = 'Which callers share the default?'
+    await send(earlierStepQuestion)
+    await expect(reopenedTranscript.locator('.message.user .message-content').last()).toHaveText(
+      earlierStepQuestion,
+    )
     await expectNativeResume(command, first.resumeId, 1)
     const resumed = (await getState()).sessions
     expect(resumed).toHaveLength(2)
@@ -310,6 +375,125 @@ for (const [command, name] of [
     })
   })
 }
+
+test('adds a chosen or most visible code reference at the chat caret', async () => {
+  await createWalkthrough('codex')
+  await page.getByRole('button', { name: 'Begin walkthrough' }).first().click()
+  const config = page.locator('figure').filter({ hasText: 'config.ts:1–1' })
+  const usage = page.locator('figure').filter({ hasText: 'usage.ts:1–1' })
+  await expect(config).toContainText('fallback = 1')
+  await expect(usage).toContainText('useConfig()')
+  await page.getByRole('button', { name: 'Next step' }).click()
+  await expect(page.getByRole('heading', { name: 'Read configuration' })).toBeInViewport()
+
+  const draft = page.getByRole('textbox', { name: 'Message your agent' })
+  await draft.fill('Compare  with callers.')
+  await draft.press('Meta+l')
+  await expect(draft).toHaveValue('Compare  with callers.')
+  await draft.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(8, 8))
+  await usage.getByRole('button', { name: 'Add usage.ts:1–1 to chat' }).click()
+  await expect(draft).toBeFocused()
+  await expect(draft).toHaveValue('Compare `usage.ts:1–1` with callers.')
+  await page.keyboard.insertText('?')
+  await expect(draft).toHaveValue('Compare `usage.ts:1–1`? with callers.')
+
+  const transcript = page.locator('.transcript')
+  await config.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await transcript.evaluate((element) => element.scrollBy(0, -4))
+  await expect(config).toBeInViewport({ ratio: 1 })
+  await expect(usage).toBeInViewport({ ratio: 1 })
+  await draft.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(8, 23))
+  await page.keyboard.press('Meta+l')
+  await expect(draft).toHaveValue('Compare `config.ts:1–1` with callers.')
+
+  await transcript.evaluate((element) => element.scrollBy(0, 10))
+  await expect(config).toBeInViewport({ ratio: 0.9 })
+  await expect(config).not.toBeInViewport({ ratio: 1 })
+  await expect(usage).toBeInViewport({ ratio: 1 })
+  await config.getByRole('button', { name: 'Open config.ts in VS Code' }).focus()
+  await page.keyboard.press('Meta+l')
+  await expect(draft).toHaveValue('Compare `config.ts:1–1``usage.ts:1–1` with callers.')
+  await expect(draft).toBeFocused()
+  await draft.press('ControlOrMeta+z')
+  await expect(draft).toHaveValue('Compare `config.ts:1–1` with callers.')
+  await draft.press('Enter')
+  await expect(transcript.locator('.message.user .message-content code').last()).toHaveText(
+    'config.ts:1–1',
+  )
+})
+
+test('keeps each walkthrough explanation beside its code while scrolling', async () => {
+  await createWalkthrough('codex')
+  await page.getByRole('button', { name: 'Begin walkthrough' }).first().click()
+  const explanation = page.getByText('The default changes in one place.', { exact: true })
+  const references = page.locator('.review-references').first()
+  await expect(references).toContainText('useConfig()')
+  await page.getByRole('button', { name: 'Next step' }).click()
+  await expect(page.getByRole('heading', { name: 'Read configuration' })).toBeInViewport()
+
+  const transcript = page.locator('.transcript')
+  await references.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  const top = (locator: Locator) =>
+    locator.evaluate((element) => element.getBoundingClientRect().top)
+  const textTop = await top(explanation)
+  const codeTop = await top(references)
+  await transcript.evaluate((element) => element.scrollBy(0, 64))
+  expect(await top(references)).toBeCloseTo(codeTop - 64, 0)
+  expect(await top(explanation)).toBeCloseTo(textTop, 0)
+  await expect(explanation).toBeInViewport({ ratio: 1 })
+
+  const nextBlock = page.getByText('Callers share the same default.', { exact: true })
+  await nextBlock.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await expect(explanation).not.toBeInViewport()
+
+  await page.setViewportSize({ width: 720, height: 760 })
+  await explanation.evaluate((element) => element.scrollIntoView({ block: 'start' }))
+  await transcript.evaluate((element) => element.scrollBy(0, 64))
+  await expect(explanation).not.toBeInViewport()
+  await expect(references).toBeInViewport()
+})
+
+test('keeps a long walkthrough scrollable with a compact index', async () => {
+  await createWalkthrough('codex')
+  await app.close()
+  const file = join(env.SHERPA_DATA_DIR, 'sessions.json')
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  for (let number = 1; number <= 32; number++) {
+    const step = {
+      title:
+        number === 15
+          ? 'Explain how the updated configuration reaches callers that still depend on the previous fallback behavior'
+          : `Change ${number}`,
+      step: [{ text: 'Walkthrough explanation.', codeRefs: [] }],
+    }
+    saved.sessions[0].messages.push({
+      id: `step-${number}`,
+      role: 'assistant',
+      step,
+      text: JSON.stringify(step),
+      createdAt: Date.now(),
+    })
+  }
+  await writeFile(file, JSON.stringify(saved))
+  await launch('PR Walkthrough')
+  await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
+
+  const index = page.getByRole('navigation', { name: 'Walkthrough steps' })
+  const markers = index.getByRole('button')
+  await expect(markers).toHaveCount(33)
+  await expect(markers.last()).toHaveAttribute('aria-current', 'step')
+  await expect(markers.first()).toBeInViewport()
+  await expect(markers.last()).toBeInViewport()
+  await expect(page.locator('.transcript .review-step')).toHaveCount(33)
+  for (const position of [0, 32, 15, 16]) await hoverIndexMarker(markers.nth(position))
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.getByRole('heading', { name: 'Change 16', exact: true })).toBeInViewport()
+  await expect(markers.nth(16)).toHaveAttribute('aria-current', 'step')
+  await page.locator('.transcript').evaluate((element) => element.scrollTo({ top: 0 }))
+  await expect(page.getByRole('heading', { name: overviewTitle })).toBeInViewport()
+  await expect(markers.first()).toHaveAttribute('aria-current', 'step')
+})
 
 test('walkthrough checkout settings persist, reuse an existing repo, and detect changes on resume', async () => {
   const checkouts = join(directory, 'checkouts')
@@ -367,7 +551,10 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   })
   await closeSettings()
   await page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button').click()
-  await page.getByRole('button', { name: 'Begin walkthrough', exact: true }).click()
+  await page
+    .locator('.composer-area')
+    .getByRole('button', { name: 'Begin walkthrough', exact: true })
+    .click()
   await expect(page.getByText(/The review checkout has moved, changed commits/)).toBeVisible()
   expect(await readFile(join(borrowed, 'config.ts'), 'utf8')).toBe('local changes\n')
   const openedUrls = await app.evaluateHandle(() => [] as string[])
