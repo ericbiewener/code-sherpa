@@ -8,9 +8,9 @@ import {
   colorGroups,
   colorScheme,
   colorTokens,
+  defaultTheme,
   findBuiltIn,
   hexColor,
-  originalTheme,
   resolveTheme,
   type ThemeChange,
   type ThemeColors,
@@ -144,7 +144,7 @@ function ThemeEditor({
   useEffect(() => {
     nameInput.current?.focus()
   }, [])
-  const base = findBuiltIn(draft.base) ?? originalTheme
+  const base = findBuiltIn(draft.base) ?? defaultTheme
   const preview = { ...base.colors }
   for (const token of colorTokens) {
     const value = draft.colors[token]

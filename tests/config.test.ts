@@ -7,9 +7,10 @@ import { inspectProfiles, resolveExecutable } from '../src/main/integrations'
 import { migrateCommand, readConfig } from '../src/main/legacy-settings'
 import {
   builtInThemes,
+  colorScheme,
   colorTokens,
+  defaultTheme,
   hexColor,
-  originalTheme,
   resolveTheme,
 } from '../src/shared/themes'
 import {
@@ -92,40 +93,97 @@ it('saves checkout preferences independently of integration profiles', async () 
   expect((await store.load()).walkthrough).toEqual({})
 })
 
-it('ships eleven complete palettes and resolves old configs to Sherpa', async () => {
-  expect(new Set(builtInThemes.map((theme) => theme.id)).size).toBe(11)
+it('ships complete editor palettes and defaults to GitHub Dark Default', async () => {
+  const names = (scheme: 'dark' | 'light') =>
+    builtInThemes.filter((theme) => colorScheme(theme.colors) === scheme).map((theme) => theme.name)
+  expect(names('dark')).toEqual([
+    'GitHub Dark Default',
+    'One Dark Pro',
+    'Dracula',
+    'Ayu Dark',
+    'Night Owl',
+    'VS Code Dark 2026',
+  ])
+  expect(names('light')).toEqual([
+    'GitHub Light Default',
+    'Atom One Light',
+    'Ayu Light',
+    'Light Owl',
+    'VS Code Light 2026',
+  ])
+  expect(new Set(builtInThemes.map((theme) => theme.id)).size).toBe(builtInThemes.length)
   for (const { colors } of builtInThemes) {
     expect(Object.keys(colors).sort()).toEqual([...colorTokens].sort())
     expect(Object.values(colors).every((color) => hexColor.test(color))).toBe(true)
   }
   const store = new ConfigStore(join(directory, 'config.json'))
-  expect(resolveTheme((await store.load()).appearance)).toBe(originalTheme)
-  await store.changeTheme({ action: 'select', id: 'sea-glass' })
-  expect((await store.load()).appearance).toEqual({ theme: 'sea-glass' })
+  expect(resolveTheme((await store.load()).appearance)).toBe(defaultTheme)
+  await store.changeTheme({ action: 'select', id: 'ayu-light' })
+  expect((await store.load()).appearance).toEqual({ theme: 'ayu-light' })
 })
 
 it('merges theme changes with other settings and protects preset definitions', async () => {
   const store = new ConfigStore(join(directory, 'config.json'))
-  const theme = { name: 'My paper', base: 'blueprint', colors: { accent: '#462b40' } }
+  const theme = { name: 'My paper', base: 'github-light-default', colors: { accent: '#462b40' } }
   await Promise.all([store.addProfile(codex), store.changeTheme({ action: 'create', theme })])
   const { appearance, profiles } = await store.load()
   expect(profiles).toHaveLength(1)
   const custom = appearance?.customThemes?.[0]
   if (!custom) throw new Error('Missing custom theme')
   expect(appearance).toEqual({ theme: custom.id, customThemes: [{ ...theme, id: custom.id }] })
-  expect(resolveTheme(appearance).colors).toMatchObject({ bg: '#f7f9fb', accent: '#462b40' })
+  expect(resolveTheme(appearance).colors).toMatchObject({ bg: '#f6f8fa', accent: '#462b40' })
   const saved = await readFile(store.path, 'utf8')
   for (const change of [
     { action: 'create', theme: { ...theme, base: 'missing' } },
     { action: 'create', theme: { ...theme, colors: { accent: 'url(example)' } } },
     { action: 'create', theme: { ...theme, colors: { unknown: '#ff00ff' } } },
-    { action: 'update', theme: { ...theme, id: 'sherpa' } },
-    { action: 'delete', id: 'blueprint' },
+    { action: 'update', theme: { ...theme, id: 'dracula' } },
+    { action: 'delete', id: 'github-light-default' },
     { action: 'select', id: 'missing' },
   ]) {
     await expect(async () => store.changeTheme(change)).rejects.toThrow()
     expect(await readFile(store.path, 'utf8')).toBe(saved)
   }
+})
+
+it('keeps a retired preset selectable with its original colors after switching themes', async () => {
+  const store = new ConfigStore(join(directory, 'config.json'))
+  const oldFile = JSON.stringify({ ...defaultConfig(), appearance: { theme: 'sea-glass' } })
+  await writeFile(store.path, oldFile)
+  const migrated = (await store.load()).appearance
+  expect(migrated?.customThemes).toMatchObject([
+    { id: 'sea-glass', name: 'Sea Glass', base: 'github-light-default' },
+  ])
+  const theme = resolveTheme(migrated)
+  expect(theme.colors).toMatchObject({ bg: '#edf7f4', 'syntax-function': '#4e477c' })
+  expect(await readFile(store.path, 'utf8')).toBe(oldFile)
+  await store.changeTheme({ action: 'select', id: 'one-dark-pro' })
+  await store.changeTheme({ action: 'select', id: 'sea-glass' })
+  expect((await new ConfigStore(store.path).load()).appearance).toEqual(migrated)
+})
+
+it('preserves custom colors and selection when an old custom ID matches a new preset', () => {
+  const oldCustom = {
+    id: 'dracula',
+    name: 'My Dracula',
+    base: 'ember',
+    colors: { accent: '#ffccff' },
+  }
+  const config = readConfig({
+    ...defaultConfig(),
+    appearance: {
+      theme: 'dracula',
+      customThemes: [oldCustom, { ...oldCustom, id: 'custom-dracula' }],
+    },
+  })
+  const active = resolveTheme(config.appearance)
+  expect(active).toMatchObject({
+    id: 'custom-dracula-2',
+    name: 'My Dracula',
+    colors: { accent: '#ffccff', bg: '#261c19', 'diff-add': '#303a27', 'syntax-string': '#eed39d' },
+  })
+  expect(config.appearance?.customThemes).toHaveLength(2)
+  expect(readConfig(config)).toEqual(config)
 })
 
 it.each([

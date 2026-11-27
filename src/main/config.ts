@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readlink, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { originalTheme } from '../shared/themes'
+import { defaultTheme } from '../shared/themes'
 import {
   type AgentSettings,
   type AppConfig,
@@ -150,7 +150,7 @@ export class ConfigStore {
   changeTheme(input: unknown): Promise<AppConfig> {
     const change = themeChangeSchema.parse(input)
     return this.update((config) => {
-      config.appearance ??= { theme: originalTheme.id }
+      config.appearance ??= { theme: defaultTheme.id }
       const appearance = config.appearance
       if (change.action === 'select') {
         appearance.theme = change.id

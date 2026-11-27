@@ -6,7 +6,14 @@ import {
   type Harness,
   type SettingsMigration,
 } from '../shared/types'
-import { agentSettingsSchema, configSchema, legacyConfigSchema } from '../shared/validation'
+import {
+  agentSettingsSchema,
+  appearanceSchema,
+  configSchema,
+  legacyConfigSchema,
+  portableAppearanceSchema,
+} from '../shared/validation'
+import { migrateAppearance } from './legacy-themes'
 
 // Compatibility reader only: commands are never accepted by the settings API or launch path.
 export function migrateCommand(
@@ -121,8 +128,15 @@ export function migrateCommand(
   }
 }
 
+const storedConfigSchema = configSchema.safeExtend({
+  appearance: portableAppearanceSchema
+    .transform(migrateAppearance)
+    .pipe(appearanceSchema)
+    .optional(),
+})
+
 export function readConfig(input: unknown) {
-  if ((input as { version?: unknown } | null)?.version !== 1) return configSchema.parse(input)
+  if ((input as { version?: unknown } | null)?.version !== 1) return storedConfigSchema.parse(input)
   const legacy = legacyConfigSchema.parse(input)
   return configSchema.parse({
     ...legacy,

@@ -43,11 +43,25 @@ Chat supports streamed Markdown, tool activity, approvals, questions, and stoppi
 
 ## Color themes
 
-Choose a palette in **Settings → Appearance**. Sherpa is the original dark theme. The app includes ten more palettes, with five light and five dark options.
+Choose a palette in **Settings → Appearance**. Code Sherpa starts with **GitHub Dark Default**. Each preset colors the interface, syntax highlighting, and code review diffs.
+
+The selection uses VS Code Marketplace installs as a measure of popularity. Counts are rounded as of November 27, 2026 and cover each extension across all its variants. The set also includes the light and dark themes Microsoft ships with VS Code.
+
+| Dark preset | Light preset | Selection source |
+| --- | --- | --- |
+| GitHub Dark Default | GitHub Light Default | 20.7M installs · [GitHub Theme](https://marketplace.visualstudio.com/items?itemName=GitHub.github-vscode-theme) |
+| One Dark Pro | | 13.0M installs · [One Dark Pro](https://marketplace.visualstudio.com/items?itemName=zhuangtongfa.Material-theme) |
+| Dracula | | 11.2M installs · [Dracula](https://marketplace.visualstudio.com/items?itemName=dracula-theme.theme-dracula) |
+| Ayu Dark | Ayu Light | 4.3M installs · [Ayu](https://marketplace.visualstudio.com/items?itemName=teabyii.ayu) |
+| Night Owl | Light Owl | 3.6M installs · [Night Owl](https://marketplace.visualstudio.com/items?itemName=sdras.night-owl) |
+| | Atom One Light | 1.5M installs · [Atom One Light](https://marketplace.visualstudio.com/items?itemName=akamud.vscode-theme-onelight) |
+| VS Code Dark 2026 | VS Code Light 2026 | Built into VS Code · [Microsoft's theme overview](https://code.visualstudio.com/blogs/2026/10/15/modern-ui#_the-first-step-color) |
+
+Sublime Text's Package Control also places Ayu and Dracula among its 100 most-installed packages, with 549K and 273K installs respectively. [Ayu for Sublime Text](https://packagecontrol.io/packages/ayu) · [Dracula for Sublime Text](https://packagecontrol.io/packages/Dracula%20Color%20Scheme)
 
 Select a starting palette and click **New theme**. Name it, adjust colors with the picker or enter six-digit hex values, then choose **Save and apply**. The preview shows how the colors work together in a code review. Custom themes appear under **My themes**, where **Edit theme** lets you revise or delete them.
 
-The active theme ID and custom color overrides live under `appearance` in the portable config. Built-in palettes ship with the app.
+The active theme ID and custom color overrides live under `appearance` in the portable config. On upgrade, a previously selected Sherpa preset appears under **My themes**. Custom themes based on older presets keep their colors.
 
 ## Config
 

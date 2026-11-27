@@ -100,10 +100,13 @@ const profileSchema = z.discriminatedUnion('harness', [
   piSettings.extend(profileFields),
 ])
 const configFields = { defaultProfileId: text.max(120).optional() }
-const themeFields = z.strictObject({
+const portableThemeFields = z.strictObject({
   name: singleLine.max(80),
-  base: text.refine((id) => !!findBuiltIn(id), 'Choose a built-in base theme'),
+  base: text,
   colors: z.partialRecord(z.enum(colorTokens), z.string().regex(hexColor, 'Use #RRGGBB')),
+})
+const themeFields = portableThemeFields.extend({
+  base: text.refine((id) => !!findBuiltIn(id), 'Choose a built-in base theme'),
 })
 const customTheme = themeFields.extend({
   id: idSchema.refine((id) => !findBuiltIn(id), 'Built-in theme IDs are reserved'),
@@ -114,11 +117,12 @@ export const themeChangeSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), theme: themeFields }),
   z.strictObject({ action: z.literal('update'), theme: customTheme }),
 ])
-const appearanceSchema = z
-  .strictObject({
-    theme: idSchema,
-    customThemes: z.array(customTheme).optional(),
-  })
+export const portableAppearanceSchema = z.strictObject({
+  theme: idSchema,
+  customThemes: z.array(portableThemeFields.extend({ id: idSchema })).optional(),
+})
+export const appearanceSchema = portableAppearanceSchema
+  .extend({ customThemes: z.array(customTheme).optional() })
   .superRefine(({ theme, customThemes = [] }, context) => {
     const ids = new Set(customThemes.map((item) => item.id))
     if (ids.size !== customThemes.length)
