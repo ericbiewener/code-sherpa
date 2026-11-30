@@ -1,3 +1,4 @@
+@import "@radix-ui/themes/styles.css" layer(radix);
 @import "./theme.css";
 
 * {
@@ -19,69 +20,12 @@ body {
     "Segoe UI",
     sans-serif;
 }
-button,
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
-}
-button {
-  cursor: pointer;
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
 a,
 button,
 input,
 textarea,
-select {
+[role="listbox"] {
   -webkit-app-region: no-drag;
-}
-button {
-  border: 0;
-}
-input,
-textarea,
-select {
-  background: var(--field);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 9px 12px;
-}
-input,
-textarea {
-  min-width: 0;
-}
-select {
-  appearance: none;
-  padding-right: 40px;
-  background-image:
-    linear-gradient(45deg, transparent 45%, currentColor 45% 65%, transparent 65%),
-    linear-gradient(-45deg, transparent 45%, currentColor 45% 65%, transparent 65%);
-  background-repeat: no-repeat;
-  background-position:
-    right 20px center,
-    right 14px center;
-  background-size: 6px 7px;
-}
-@media (forced-colors: active) {
-  select {
-    appearance: auto;
-    background-image: none;
-  }
-}
-select option {
-  background: var(--bg);
-}
-textarea {
-  resize: vertical;
-}
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
 }
 code,
 pre {
@@ -110,32 +54,6 @@ svg {
   place-content: center;
   height: 100%;
   color: var(--muted);
-}
-.primary-button,
-.secondary-button,
-.icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border-radius: 6px;
-  padding: 7px 12px;
-  white-space: nowrap;
-}
-.primary-button {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-.secondary-button {
-  background: var(--button);
-  border: 1px solid var(--border);
-}
-.secondary-button:hover:not(:disabled) {
-  background: var(--hover);
-}
-.primary-button:hover:not(:disabled) {
-  filter: brightness(1.08);
 }
 .inline-error {
   color: var(--error);
@@ -168,7 +86,7 @@ svg {
 .app-name {
   font-weight: 600;
 }
-.app-header .icon-button {
+.app-header .rt-IconButton {
   flex: none;
   padding: 7px;
   background: transparent;
@@ -183,7 +101,7 @@ svg {
   background-color: var(--accent);
   mask: url("./assets/vscode.svg") center / contain no-repeat;
 }
-.app-header .icon-button:hover:not(:disabled),
+.app-header .rt-IconButton:hover:not(:disabled),
 .settings-toggle[aria-expanded="true"] {
   background: var(--hover);
   color: var(--text);
@@ -227,7 +145,7 @@ svg {
   font-size: 13px;
 }
 .walkthrough-form input,
-.walkthrough-form select {
+.walkthrough-form .rt-SelectTrigger {
   width: 100%;
 }
 .walkthrough-form .inline-error {
@@ -243,9 +161,6 @@ svg {
   margin-top: -10px;
 }
 .walkthrough-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
   margin-top: 6px;
 }
 .session-history {
@@ -265,6 +180,9 @@ svg {
   border-top: 1px solid var(--border);
 }
 .session-resume {
+  height: auto;
+  white-space: normal;
+  color: var(--text);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -342,15 +260,7 @@ svg {
 .command-list:has(+ .integration-editor) > li:last-child {
   border-bottom: 0;
 }
-.command-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 .integration-summary {
-  display: flex;
-  align-items: center;
-  gap: 16px;
   text-align: left;
   flex: 1;
   min-width: 0;
@@ -393,11 +303,6 @@ svg {
 .empty-commands {
   color: var(--muted);
   margin: 0;
-}
-.command-editor-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .conversation {
   position: relative;
@@ -470,7 +375,7 @@ svg {
   border-radius: 6px;
   overflow: auto;
 }
-.message-content :not(pre) > code {
+.message-content :where(:not(pre)) > code {
   background: color-mix(in srgb, var(--surface-tint) 4%, transparent);
   border-radius: 3px;
   padding: 2px 4px;
@@ -494,13 +399,28 @@ svg {
 .image-placeholder {
   color: var(--muted);
 }
+.disclosure-trigger {
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: start;
+}
+.disclosure-trigger > svg:last-child {
+  margin-left: auto;
+}
+.disclosure-trigger[data-state="open"] > svg:last-child {
+  transform: rotate(90deg);
+}
+.disclosure-content[data-state="closed"] {
+  display: none;
+}
 .tool-message {
   border: 1px solid var(--border);
   border-radius: 6px;
   margin: 10px 0;
   font-size: 12px;
 }
-.tool-message summary {
+.tool-message .disclosure-trigger {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -508,30 +428,24 @@ svg {
   padding: 10px 12px;
   cursor: pointer;
 }
-.tool-message summary::-webkit-details-marker {
-  display: none;
-}
-.tool-message summary > svg:first-child {
+.tool-message .disclosure-trigger > svg:first-child {
   color: var(--accent);
 }
-.tool-message.error summary > svg:first-child {
+.tool-message.error .disclosure-trigger > svg:first-child {
   color: var(--error);
 }
-.tool-message summary > svg:last-child {
+.tool-message .disclosure-trigger > svg:last-child {
   margin-left: auto;
   color: var(--muted);
 }
-.tool-message[open] summary > svg:last-child {
-  transform: rotate(180deg);
-}
-.tool-message summary code {
+.tool-message :where(.disclosure-trigger) code {
   color: var(--muted);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tool-message summary > span {
+.tool-message :where(.disclosure-trigger) > span {
   white-space: nowrap;
 }
 .tool-body {
@@ -584,11 +498,6 @@ svg {
   max-height: 65%;
   overflow: auto;
 }
-.composer-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 .composer {
   flex: 1;
   min-width: 0;
@@ -599,6 +508,13 @@ svg {
 }
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.composer .rt-TextAreaRoot {
+  background: transparent;
+  box-shadow: none;
+  min-height: 0;
+  padding: 0;
+  outline: none;
 }
 .composer textarea {
   display: block;
@@ -613,13 +529,6 @@ svg {
 .composer textarea::placeholder {
   color: var(--muted);
 }
-.composer-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
-}
 .composer-bottom > span {
   display: flex;
   align-items: center;
@@ -633,8 +542,6 @@ svg {
   width: 30px;
   height: 30px;
   border-radius: 6px;
-  background: var(--accent);
-  color: var(--on-accent);
 }
 .stop-button {
   display: flex;
@@ -678,12 +585,6 @@ svg {
   overflow: auto;
   font-size: 12px;
 }
-.interaction-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: end;
-  margin-top: 16px;
-}
 .question {
   margin-top: 16px;
 }
@@ -709,24 +610,10 @@ svg {
   border-radius: 5px;
   font-size: 12px;
 }
-.question-options button.chosen {
+.question-options button[data-state="on"] {
   color: var(--accent);
   border-color: var(--accent);
 }
-.spin {
-  animation: spin 1.3s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
-  }
-}
-
 .integration-editor {
   padding: 20px;
   border: 1px solid var(--border);
@@ -748,11 +635,6 @@ svg {
   gap: 8px;
   font-size: 13px;
 }
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
 .settings-hint,
 .profile-error {
   font-size: 12px;
@@ -766,7 +648,7 @@ svg {
 .profile-error {
   padding: 0 16px 12px;
 }
-.executable-settings summary {
+.executable-settings .disclosure-trigger {
   cursor: pointer;
   font-size: 13px;
   margin-bottom: 12px;
@@ -786,7 +668,7 @@ svg {
 .session-settings-recovery {
   padding: 16px 28px;
 }
-.session-settings-recovery button {
+.session-settings-recovery > button {
   margin-top: 12px;
 }
 
@@ -821,6 +703,8 @@ svg {
   border-radius: 6px;
 }
 .step-index button {
+  height: auto;
+  white-space: normal;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1035,33 +919,9 @@ svg {
   gap: 6px;
   font-size: 13px;
 }
-.theme-choice-controls,
-.theme-editor-actions,
-.theme-confirm {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.theme-choice select {
+.theme-choice .rt-SelectTrigger {
   flex: 1;
   min-width: 0;
-}
-[interestfor="theme-import-tip"] {
-  anchor-name: --theme-import-button;
-}
-#theme-import-tip {
-  position-anchor: --theme-import-button;
-  inset: auto;
-  top: anchor(bottom);
-  right: anchor(right);
-  margin: 4px 0 0;
-  width: 32ch;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 13px;
 }
 .theme-editor {
   margin-top: 16px;
@@ -1115,7 +975,7 @@ svg {
 .theme-group {
   border-top: 1px solid var(--border);
 }
-.theme-group summary {
+.theme-group .disclosure-trigger {
   padding: 10px 0;
   cursor: pointer;
   font-weight: 500;
@@ -1136,21 +996,23 @@ svg {
   margin-top: 4px;
 }
 .color-inputs input[type="color"] {
+  flex: none;
   width: 34px;
   height: 32px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  border-radius: var(--radius-2);
   padding: 3px;
   cursor: pointer;
 }
-.color-inputs input:not([type="color"]) {
-  width: 100%;
-  padding: 5px 8px;
+.color-inputs .rt-TextFieldRoot {
+  flex: 1;
   font-family: "SFMono-Regular", Consolas, monospace;
 }
-.color-inputs input:invalid {
-  border-color: var(--error);
+.color-inputs .rt-TextFieldRoot:has(input:invalid) {
+  box-shadow: inset 0 0 0 1px var(--error);
 }
 .theme-editor-actions {
-  justify-content: flex-end;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
@@ -1158,8 +1020,4 @@ svg {
   margin-right: auto;
   background: transparent;
   color: var(--error);
-}
-.theme-confirm {
-  flex-wrap: wrap;
-  font-size: 13px;
 }

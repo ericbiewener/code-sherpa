@@ -11,6 +11,8 @@ import {
   test,
 } from '@playwright/test'
 
+import { agentNames, type Harness } from '../../src/shared/types'
+
 let app: ElectronApplication
 let page: Page
 let directory: string
@@ -125,6 +127,16 @@ test.afterEach(async () => {
   expect(pageErrors).toEqual([])
 })
 
+function combo(label: string) {
+  return page.getByRole('combobox', { name: label, exact: true })
+}
+
+async function choose(label: string, option: string) {
+  await combo(label).click()
+  await page.getByRole('option', { name: option, exact: true }).click()
+  await expect(page.getByRole('listbox')).toBeHidden()
+}
+
 async function createWalkthrough(name: string, pr = 42) {
   const profile = (await getState()).profiles.find((profile) => profile.name === name)
   if (!profile) throw new Error(`Unknown integration: ${name}`)
@@ -134,22 +146,22 @@ async function createWalkthrough(name: string, pr = 42) {
   await page
     .getByLabel('PR URL', { exact: true })
     .fill(`https://github.com/example/project/pull/${pr}`)
-  await page.getByLabel('Agent settings', { exact: true }).selectOption(profile.id)
+  await choose('Agent settings', `${name} · ${agentNames[profile.harness]}`)
   await page.getByRole('button', { name: 'Start walkthrough', exact: true }).click()
   await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
 }
 
-async function addIntegration(harness: string, name = '', executable = '') {
+async function addIntegration(harness: Harness, name = '', executable = '') {
   await page.getByRole('button', { name: 'Add integration' }).click()
-  await page.getByLabel('Integration', { exact: true }).selectOption(harness)
+  await choose('Integration', agentNames[harness])
   await page.getByLabel('Name', { exact: true }).fill(name)
   if (executable) {
     await page.getByText('Executable location', { exact: true }).click()
     await page.getByLabel('Executable path').fill(executable)
   }
   await page.getByRole('button', { name: 'Save settings', exact: true }).click()
-  await expect(page.getByLabel('Integration', { exact: true })).toHaveCount(0)
+  await expect(combo('Integration')).toHaveCount(0)
 }
 
 async function getState() {
@@ -165,13 +177,19 @@ async function send(text: string) {
 }
 
 test('built-in and custom themes apply to the app, persist across restarts, and color walkthrough code', async () => {
-  const theme = () => page.getByLabel('Color theme', { exact: true })
-  await expect(theme().locator('optgroup[label="Built-in dark themes"] option')).toHaveCount(6)
-  await expect(theme().locator('optgroup[label="Built-in light themes"] option')).toHaveCount(5)
-  await expect(theme()).toHaveValue('github-dark-default')
+  const theme = combo('Color theme')
+  await theme.click()
+  await expect(
+    page.getByRole('group', { name: 'Built-in dark themes' }).getByRole('option'),
+  ).toHaveCount(6)
+  await expect(
+    page.getByRole('group', { name: 'Built-in light themes' }).getByRole('option'),
+  ).toHaveCount(5)
+  await page.keyboard.press('Escape')
+  await expect(theme).toHaveText('GitHub Dark Default')
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(1, 4, 9)')
 
-  await theme().selectOption({ label: 'GitHub Light Default' })
+  await choose('Color theme', 'GitHub Light Default')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
   await page.getByRole('button', { name: 'New theme' }).click()
   await page.getByLabel('Theme name').fill('Field notes')
@@ -180,13 +198,17 @@ test('built-in and custom themes apply to the app, persist across restarts, and 
   await expect(preview).toHaveCSS('background-color', 'rgb(240, 238, 224)')
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 248, 250)')
   await page.getByText('Syntax highlighting', { exact: true }).click()
-  await page.getByLabel('Keywords', { exact: true }).fill('#763940')
+  const keywords = page.getByLabel('Keywords', { exact: true })
+  await keywords.fill('#invalid')
+  await page.getByRole('button', { name: 'Syntax highlighting' }).click()
+  await page.getByRole('button', { name: 'Save and apply' }).click()
+  await expect(keywords).toBeFocused()
+  await keywords.fill('#763940')
   await page.getByRole('button', { name: 'Save and apply' }).click()
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(240, 238, 224)')
-  const id = await theme().inputValue()
   await app.close()
   await launch()
-  await expect(theme()).toHaveValue(id)
+  await expect(combo('Color theme')).toHaveText('Field notes')
   expect(
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].getBackgroundColor().toLowerCase(),
@@ -198,42 +220,62 @@ test('built-in and custom themes apply to the app, persist across restarts, and 
   const keyword = page.locator('.code-line.add .syntax-token').first()
   await expect(keyword).toHaveCSS('color', 'rgb(118, 57, 64)')
   await openSettings()
-  await theme().selectOption({ label: 'Dracula' })
+  await choose('Color theme', 'Dracula')
   await closeSettings()
   await expect(keyword).toHaveCSS('color', 'rgb(255, 121, 198)')
 
   await openSettings()
-  await theme().selectOption(id)
+  await choose('Color theme', 'Field notes')
   await page.getByRole('button', { name: 'Edit theme' }).click()
   await page.getByLabel('Theme name').fill('Discarded')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(theme().locator('option:checked')).toHaveText('Field notes')
+  await expect(combo('Color theme')).toHaveText('Field notes')
   await page.getByRole('button', { name: 'Edit theme' }).click()
   await page.getByLabel('Theme name').fill('Revised')
   await page.getByRole('button', { name: 'Save and apply' }).click()
-  await expect(theme().locator('option:checked')).toHaveText('Revised')
+  await expect(combo('Color theme')).toHaveText('Revised')
   await page.getByRole('button', { name: 'Edit theme' }).click()
   await page.getByRole('button', { name: 'Delete theme', exact: true }).click()
-  await page.getByRole('button', { name: 'Confirm delete' }).click()
-  await expect(theme()).toHaveValue('github-light-default')
-  await expect(theme().locator('option')).toHaveCount(11)
+  const dialog = page.getByRole('alertdialog', { name: 'Delete theme' })
+  await expect(dialog).toHaveCSS('background-color', 'rgb(240, 238, 224)')
+  await expect(dialog.getByRole('button', { name: 'Keep theme' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Delete theme', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Confirm delete' }).click()
+  await expect(combo('Color theme')).toHaveText('GitHub Light Default')
+  await combo('Color theme').click()
+  await expect(page.getByRole('option')).toHaveCount(11)
 })
 
 test('previews a VS Code import and saves an editable theme independent of the file', async () => {
-  const select = page.getByLabel('Color theme', { exact: true })
+  const select = combo('Color theme')
   const importButton = page.getByRole('button', { name: 'Import VS Code theme' })
   const tip = page.getByRole('tooltip')
-  await importButton.hover()
-  await expect(tip).toBeVisible()
-  const buttonBox = await importButton.boundingBox()
-  const tipBox = await tip.boundingBox()
-  if (!buttonBox || !tipBox) throw new Error('Expected visible import button and tooltip')
-  expect(tipBox.y - (buttonBox.y + buttonBox.height)).toBeCloseTo(4, 0)
-  expect(tipBox.x + tipBox.width).toBeCloseTo(buttonBox.x + buttonBox.width, 0)
+  const arrow = tip.locator('.rt-TooltipArrow')
+  async function expectTooltipColors(background: string, text: string) {
+    await importButton.hover()
+    await expect(tip).toHaveCSS('background-color', background)
+    await expect(tip.locator('.rt-TooltipText')).toHaveCSS('color', text)
+    await expect(arrow).toHaveCSS('fill', background)
+  }
+  await expectTooltipColors('rgb(1, 4, 9)', 'rgb(230, 237, 243)')
+  await expect(arrow).toBeVisible()
+  await expect(async () => {
+    const buttonBox = await importButton.boundingBox()
+    const tipBox = await tip.boundingBox()
+    const arrowBox = await arrow.boundingBox()
+    if (!buttonBox || !tipBox || !arrowBox)
+      throw new Error('Expected visible import button, tooltip, and arrow')
+    expect(arrowBox.y - (buttonBox.y + buttonBox.height)).toBeCloseTo(4, 0)
+    expect(arrowBox.x + arrowBox.width / 2).toBeCloseTo(buttonBox.x + buttonBox.width / 2, 0)
+    expect(arrowBox.y + arrowBox.height).toBeCloseTo(tipBox.y, 0)
+    expect(tipBox.x + tipBox.width).toBeCloseTo(buttonBox.x + buttonBox.width, 0)
+  }).toPass()
   await expect(tip).toHaveText(
     'To import your current VS Code setup, run Developer: Generate Color Theme From Current Settings in its Command Palette and save the JSON.',
   )
-  await page.mouse.move(0, 0)
+  await page.mouse.move(40, 260, { steps: 12 })
   await expect(tip).toBeHidden()
   await page.getByRole('button', { name: 'New theme', exact: true }).focus()
   await page.keyboard.press('Shift+Tab')
@@ -254,7 +296,7 @@ test('previews a VS Code import and saves an editable theme independent of the f
   await writeFile(file, '{}')
   await pick([file])
   await expect(page.getByRole('alert')).toContainText('no colors')
-  await expect(select).toHaveValue('github-dark-default')
+  await expect(select).toHaveText('GitHub Dark Default')
 
   await writeFile(
     file,
@@ -269,19 +311,20 @@ test('previews a VS Code import and saves an editable theme independent of the f
     'background-color',
     'rgb(245, 249, 255)',
   )
-  await expect(select).toHaveValue('github-dark-default')
+  await expect(select).toHaveText('GitHub Dark Default')
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await expect(select.locator('optgroup[label="My themes"]')).toHaveCount(0)
+  await select.click()
+  await expect(page.getByRole('group', { name: 'My themes' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await pick([file])
   await page.getByLabel('Theme name').fill('Coastal review')
   await page.getByRole('button', { name: 'Save and apply' }).click()
-  await expect(select.locator('option:checked')).toHaveText('Coastal review')
+  await expect(select).toHaveText('Coastal review')
+  await expectTooltipColors('rgb(245, 249, 255)', 'rgb(17, 34, 51)')
   await rm(file)
   await app.close()
   await launch()
-  await expect(
-    page.getByLabel('Color theme', { exact: true }).locator('option:checked'),
-  ).toHaveText('Coastal review')
+  await expect(combo('Color theme')).toHaveText('Coastal review')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
   await page.getByRole('button', { name: 'Edit theme' }).click()
   await page.getByText('Syntax highlighting', { exact: true }).click()
@@ -338,10 +381,10 @@ for (const [command, name] of [
   test(`PR walkthrough: presents code and continues through ${name} and resumes after navigation and restart`, async () => {
     await closeSettings()
     const url = 'https://github.com/example/project/pull/42'
-    await expect(page.getByLabel('Agent settings', { exact: true })).toHaveValue('codex')
+    await expect(combo('Agent settings')).toHaveText('codex · Codex')
     await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
     await page.getByLabel('PR URL', { exact: true }).fill(url)
-    await page.getByLabel('Agent settings', { exact: true }).selectOption(command)
+    await choose('Agent settings', `${command} · ${name}`)
     await page.screenshot({ path: `test-results/walkthrough-${command}.png` })
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
     await expect(page.getByRole('heading', { name: overviewTitle })).toBeVisible()
@@ -634,14 +677,13 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   ])
   const checkoutDirectory = page.getByLabel('Checkout directory', { exact: true })
   const template = page.getByLabel('Worktree naming convention', { exact: true })
-  const depth = page.getByLabel('Repository search depth', { exact: true })
   const savedSettings = async () =>
     JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).walkthrough
   await expect(page.getByRole('button', { name: 'Save checkout settings' })).toHaveCount(0)
   await checkoutDirectory.fill('relative/path')
   await checkoutDirectory.press('Tab')
   await expect(page.getByRole('alert')).toContainText('Use an absolute checkout directory')
-  await depth.selectOption('2')
+  await choose('Repository search depth', '2 — include organization folders')
   await expect.poll(savedSettings).toEqual({ searchDepth: 2 })
 
   await checkoutDirectory.fill(checkouts)
@@ -669,7 +711,7 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   await writeFile(join(borrowed, 'config.ts'), 'local changes\n')
   await launch('Settings')
   await expect(page.getByLabel('Checkout directory', { exact: true })).toHaveValue(checkouts)
-  await expect(page.getByLabel('Repository search depth', { exact: true })).toHaveValue('2')
+  await expect(combo('Repository search depth')).toHaveText('2 — include organization folders')
   await page.getByRole('region', { name: 'Checkout settings' }).screenshot({
     path: 'test-results/checkout-settings.png',
   })
@@ -727,9 +769,7 @@ test('walkthrough validates URLs, supports empty configs, and uses newly configu
   await page.getByRole('button', { name: 'Manage integrations' }).click()
   await addIntegration('pi', 'Work', 'my-agent')
   await closeSettings()
-  await expect(
-    page.getByLabel('Agent settings', { exact: true }).locator('option:checked'),
-  ).toHaveText('Work · Pi')
+  await expect(combo('Agent settings')).toHaveText('Work · Pi')
   await page.getByLabel('PR URL', { exact: true }).fill('not a url')
   await page.getByRole('button', { name: 'Start walkthrough' }).click()
   expect((await getState()).sessions).toHaveLength(0)
@@ -747,13 +787,13 @@ test('walkthrough validates URLs, supports empty configs, and uses newly configu
   await expect(page.getByLabel('Agent type')).toHaveCount(0)
 })
 
-for (const command of ['codex', 'claude', 'pi']) {
+for (const command of ['codex', 'claude', 'pi'] as const) {
   test(`${command}: navigation preserves active walkthroughs, drafts, and pending approvals`, async () => {
     await closeSettings()
     await page
       .getByLabel('PR URL', { exact: true })
       .fill('https://github.com/example/project/pull/42')
-    await page.getByLabel('Agent settings', { exact: true }).selectOption(command)
+    await choose('Agent settings', `${command} · ${agentNames[command]}`)
     await page.getByRole('button', { name: 'Start walkthrough' }).click()
     await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
     const original = (await getState()).sessions[0]
@@ -822,7 +862,7 @@ test('walkthrough exposes config errors and recovers after retry', async () => {
   await writeFile(env.SHERPA_CONFIG_FILE, config)
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
-  await expect(page.getByLabel('Agent settings', { exact: true })).toHaveValue('codex')
+  await expect(combo('Agent settings')).toHaveText('codex · Codex')
 })
 
 test('settings manages integrations without launching or listing standalone sessions', async () => {
@@ -858,19 +898,15 @@ test('settings manages integrations without launching or listing standalone sess
     page.getByRole('list', { name: 'Saved walkthroughs' }).getByRole('button'),
   ).toHaveCount(1)
   await expect(page.getByText('Older standalone conversation')).toHaveCount(0)
-  await page.getByLabel('Agent settings').selectOption({ label: 'Review agent · Codex' })
-  await expect(page.getByLabel('Agent settings').locator('option:checked')).toHaveText(
-    'Review agent · Codex',
-  )
+  await choose('Agent settings', 'Review agent · Codex')
+  await expect(combo('Agent settings')).toHaveText('Review agent · Codex')
   const url = 'https://github.com/example/project/pull/43'
   await page.getByLabel('PR URL', { exact: true }).fill(url)
   await page.getByRole('button', { name: 'Manage integrations' }).click()
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   await closeSettings()
   await expect(page.getByLabel('PR URL', { exact: true })).toHaveValue(url)
-  await expect(page.getByLabel('Agent settings').locator('option:checked')).toHaveText(
-    'Review agent · Codex',
-  )
+  await expect(combo('Agent settings')).toHaveText('Review agent · Codex')
 })
 
 test('creates integration-specific settings and preserves them across fresh installations', async () => {
@@ -878,12 +914,12 @@ test('creates integration-specific settings and preserves them across fresh inst
   await page.getByRole('button', { name: 'Add integration' }).click()
   await expect(page.getByRole('button', { name: 'Save settings' })).toBeDisabled()
   await expect(page.locator('.integration-editor').getByRole('textbox')).toHaveCount(0)
-  await page.getByLabel('Integration', { exact: true }).selectOption('pi')
+  await choose('Integration', 'Pi')
   await page.getByLabel('Name', { exact: true }).fill('Pi Work')
   await page.getByLabel('Provider', { exact: true }).fill('openai')
   await page.getByLabel('Model', { exact: true }).fill('test-model')
-  await page.getByLabel('Thinking level').selectOption('high')
-  await expect(page.getByLabel('Approval policy')).toHaveCount(0)
+  await choose('Thinking level', 'high')
+  await expect(combo('Approval policy')).toHaveCount(0)
   await page.screenshot({ path: 'test-results/pi-settings.png' })
   await page.getByRole('button', { name: 'Save settings' }).click()
   const config = JSON.parse(await readFile(env.SHERPA_CONFIG_FILE, 'utf8'))
@@ -922,23 +958,31 @@ test('cancels edits, validates Pi provider/model, and resets options when changi
   expect(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).toBe(original)
   await page.getByRole('button', { name: 'Edit codex', exact: true }).click()
   await page.getByLabel('Model', { exact: true }).press('Escape')
-  await expect(page.getByLabel('Integration', { exact: true })).toHaveCount(0)
+  await expect(combo('Integration')).toHaveCount(0)
   await page.getByRole('button', { name: 'Edit codex', exact: true }).click()
-  await page.getByLabel('Approval policy').selectOption('never')
+  await combo('Approval policy').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(combo('Approval policy')).toBeFocused()
+  await choose('Approval policy', 'Never ask')
+  await choose('Approval policy', 'Agent default')
+  await expect(combo('Approval policy')).toHaveText('Agent default')
+  await choose('Approval policy', 'Never ask')
   await page.getByLabel('CODEX_HOME', { exact: true }).fill('/tmp/codex-config')
-  await page.getByLabel('Integration', { exact: true }).selectOption('pi')
+  await choose('Integration', 'Pi')
   await expect(page.getByLabel('PI_CODING_AGENT_DIR', { exact: true })).toHaveValue('')
   await page.getByLabel('Provider', { exact: true }).fill('openai')
   await page.getByRole('button', { name: 'Save settings' }).click()
   await expect(page.getByRole('alert')).toContainText('requires a model')
   expect(await readFile(env.SHERPA_CONFIG_FILE, 'utf8')).toBe(original)
-  await page.getByLabel('Integration', { exact: true }).selectOption('claude')
+  await choose('Integration', 'Claude Code')
   await expect(page.getByLabel('Provider', { exact: true })).toHaveCount(0)
-  await expect(page.getByLabel('Approval policy')).toHaveCount(0)
+  await expect(combo('Approval policy')).toHaveCount(0)
   await page.getByLabel('Name', { exact: true }).fill('Claude Work')
   await page.getByLabel('Model', { exact: true }).fill('sonnet')
-  await page.getByLabel('Effort', { exact: true }).selectOption('high')
-  await page.getByLabel('Permission mode').selectOption('acceptEdits')
+  await choose('Effort', 'high')
+  await choose('Permission mode', 'Accept file edits')
   await page.getByLabel('Maximum turns').fill('8')
   await page.screenshot({ path: 'test-results/claude-settings.png' })
   await page.getByRole('button', { name: 'Save settings' }).click()
@@ -958,9 +1002,9 @@ test('edits Codex settings and applies the selected permission policy', async ()
   await page.getByRole('button', { name: 'Edit codex', exact: true }).click()
   await page.getByLabel('Name', { exact: true }).fill('Luna')
   await page.getByLabel('Model', { exact: true }).fill('test-model')
-  await page.getByLabel('Reasoning effort').selectOption('medium')
-  await page.getByLabel('Approval policy').selectOption('never')
-  await page.getByLabel('Sandbox', { exact: true }).selectOption('danger-full-access')
+  await choose('Reasoning effort', 'medium')
+  await choose('Approval policy', 'Never ask')
+  await choose('Sandbox', 'Full access')
   await page.screenshot({ path: 'test-results/codex-settings.png' })
   await page.getByRole('button', { name: 'Save settings' }).click()
   await app.close()
@@ -1025,7 +1069,7 @@ test('migrates old profiles and requires review for unsupported command flags', 
     .getByLabel('PR URL', { exact: true })
     .fill('https://github.com/example/project/pull/42')
   await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeDisabled()
-  await page.getByLabel('Agent settings', { exact: true }).selectOption('known')
+  await choose('Agent settings', 'Known · Pi')
   await expect(page.getByRole('button', { name: 'Start walkthrough' })).toBeEnabled()
   await openSettings()
   await page.getByRole('button', { name: 'Edit Old Work' }).click()
@@ -1045,14 +1089,14 @@ test('Codex: chat, tools, approvals, questions, cancellation, and returning to w
   await send('hello')
   await expect(page.locator('.message.assistant').last()).toContainText('Hello from Codex')
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
-  await page.locator('.tool-message summary').first().click()
+  await page.locator('.tool-message').getByRole('button').first().click()
   await expect(page.locator('.tool-body')).toContainText('A project readme.')
   await send('approval')
   await page.getByRole('button', { name: 'Deny', exact: true }).click()
   await expect(page.locator('.message.assistant').last()).toContainText('Denied by you.')
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
   await send('question')
-  await page.getByRole('button', { name: 'Green', exact: true }).click()
+  await page.getByRole('radio', { name: 'Green', exact: true }).click()
   await page.getByRole('button', { name: 'Send answer' }).click()
   await expect(page.locator('.message.assistant').last()).toContainText('You chose Green.')
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()
@@ -1118,9 +1162,9 @@ test('recovers a legacy session with reviewed settings and retains its native co
   await expect(
     page.getByText('This session’s old command needs review.', { exact: false }),
   ).toBeVisible()
-  await page.getByLabel('Resume with settings', { exact: true }).selectOption('codex')
+  await choose('Resume with settings', 'codex')
   await page.getByRole('button', { name: 'Use these settings' }).click()
-  await expect(page.getByLabel('Resume with settings', { exact: true })).toHaveCount(0)
+  await expect(combo('Resume with settings')).toHaveCount(0)
   await send('continue')
   await expect(page.locator('.message.assistant')).toHaveCount(3)
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeVisible()

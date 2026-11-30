@@ -1,3 +1,4 @@
+import { Button } from '@radix-ui/themes'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { WalkthroughPage } from './walkthroughTranscript'
 
@@ -69,7 +70,8 @@ export function WalkthroughIndex({
         const label = `${page.number ? `Step ${page.number}` : 'Overview'} · ${page.title}`
         const selected = page.id === currentId
         return (
-          <button
+          <Button
+            variant="ghost"
             key={page.id}
             ref={selected ? current : undefined}
             type="button"
@@ -83,7 +85,7 @@ export function WalkthroughIndex({
             onClick={() => onSelect(page.id)}
           >
             <span className="step-index-label">{label}</span>
-          </button>
+          </Button>
         )
       })}
     </nav>

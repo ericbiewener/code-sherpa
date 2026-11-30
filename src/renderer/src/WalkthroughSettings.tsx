@@ -1,6 +1,9 @@
+import { Heading, Select, TextField } from '@radix-ui/themes'
+import { Label } from 'radix-ui'
 import { useState } from 'react'
 import type { WalkthroughSettings as Settings } from '../../shared/types'
 import { walkthroughSettingsSchema } from '../../shared/validation'
+import { ErrorNotice, SelectField } from './controls'
 import { cleanError } from './ui'
 
 type SaveChange = (change: Settings) => Promise<void>
@@ -62,12 +65,14 @@ export function WalkthroughSettings({
   return (
     <section className="checkout-settings" aria-labelledby="checkout-settings-heading">
       <header className="settings-section-heading">
-        <h2 id="checkout-settings-heading">Checkout settings</h2>
+        <Heading as="h2" size="4" id="checkout-settings-heading">
+          Checkout settings
+        </Heading>
       </header>
       <div className="walkthrough-form">
-        <label>
+        <Label.Root>
           Checkout directory
-          <input
+          <TextField.Root
             aria-label="Checkout directory"
             aria-describedby="checkout-directory-hint"
             aria-invalid={!!directory.error}
@@ -82,15 +87,11 @@ export function WalkthroughSettings({
             Reuse a clean checkout at the PR commit, or create a worktree here. Leave blank to use
             app storage.
           </span>
-          {directory.error && (
-            <span className="inline-error" role="alert">
-              {directory.error}
-            </span>
-          )}
-        </label>
-        <label>
+          {directory.error && <ErrorNotice>{directory.error}</ErrorNotice>}
+        </Label.Root>
+        <Label.Root>
           Worktree naming convention
-          <input
+          <TextField.Root
             aria-label="Worktree naming convention"
             aria-describedby="worktree-name-hint"
             aria-invalid={!!template.error}
@@ -104,31 +105,23 @@ export function WalkthroughSettings({
           <span className="settings-hint" id="worktree-name-hint">
             Use {'{repo}'}, {'{branch}'}, {'{owner}'}, or {'{pr}'}. Branch slashes become hyphens.
           </span>
-          {template.error && (
-            <span className="inline-error" role="alert">
-              {template.error}
-            </span>
-          )}
-        </label>
-        <label>
+          {template.error && <ErrorNotice>{template.error}</ErrorNotice>}
+        </Label.Root>
+        <Label.Root>
           Repository search depth
-          <select
-            aria-label="Repository search depth"
-            value={depth.value}
-            onChange={(event) => void depth.save(event.target.value)}
+          <SelectField
+            label="Repository search depth"
+            value={String(depth.value)}
+            onValueChange={(value) => void depth.save(value)}
             disabled={disabled}
           >
-            <option value={1}>1 — immediate subdirectories</option>
-            <option value={2}>2 — include organization folders</option>
-            <option value={3}>3 levels</option>
-            <option value={4}>4 levels</option>
-          </select>
-          {depth.error && (
-            <span className="inline-error" role="alert">
-              {depth.error}
-            </span>
-          )}
-        </label>
+            <Select.Item value="1">1 — immediate subdirectories</Select.Item>
+            <Select.Item value="2">2 — include organization folders</Select.Item>
+            <Select.Item value="3">3 levels</Select.Item>
+            <Select.Item value="4">4 levels</Select.Item>
+          </SelectField>
+          {depth.error && <ErrorNotice>{depth.error}</ErrorNotice>}
+        </Label.Root>
       </div>
     </section>
   )

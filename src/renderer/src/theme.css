@@ -10,3 +10,54 @@
   --error-bg: color-mix(in srgb, var(--error-tint) 4.7%, transparent);
   --error-border: color-mix(in srgb, var(--error-tint) 20%, transparent);
 }
+
+/* Portaled controls get a Radix theme root of their own. Both roots use the editor palette. */
+.radix-themes {
+  --color-background: var(--bg);
+  --color-panel-solid: var(--bg);
+  --color-surface: var(--field);
+  --gray-1: var(--bg);
+  --gray-2: var(--bg);
+  --gray-11: var(--muted);
+  --gray-12: var(--text);
+  --gray-a3: var(--hover);
+  --gray-a6: var(--border);
+  --gray-a7: var(--border);
+  --gray-a8: var(--muted);
+  --gray-a10: var(--muted);
+  --gray-a11: var(--muted);
+  --accent-8: var(--accent);
+  --accent-9: var(--accent);
+  --accent-10: color-mix(in srgb, var(--accent) 88%, var(--text));
+  --accent-11: var(--accent);
+  --accent-12: var(--text);
+  --accent-contrast: var(--on-accent);
+  --accent-surface: var(--button);
+  --accent-a2: color-mix(in srgb, var(--accent) 8%, transparent);
+  --accent-a3: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-a4: color-mix(in srgb, var(--accent) 20%, transparent);
+  --accent-a5: color-mix(in srgb, var(--accent) 32%, transparent);
+  --accent-a7: var(--border);
+  --accent-a8: var(--muted);
+  --accent-a11: var(--accent);
+  --cursor-button: pointer;
+  --cursor-menu-item: pointer;
+  --cursor-disabled: default;
+}
+:where(.rt-BaseButton:is(.rt-variant-ghost, .rt-variant-surface):not(:disabled)) {
+  color: var(--text);
+}
+:where(.rt-BaseButton.rt-variant-ghost) {
+  margin: 0;
+}
+.rt-TooltipContent {
+  background-color: var(--color-panel-solid);
+  filter: drop-shadow(0 0 1px color-mix(in srgb, var(--border-tint) 55%, transparent))
+    drop-shadow(0 2px 4px color-mix(in srgb, var(--shade) 35%, transparent));
+}
+.rt-TooltipText {
+  color: var(--text);
+}
+.rt-TooltipArrow {
+  fill: var(--color-panel-solid);
+}

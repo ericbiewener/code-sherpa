@@ -1,6 +1,8 @@
-import { Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CopyIcon, Pencil1Icon, PlusIcon, TrashIcon } from '@radix-ui/react-icons'
+import { Button, Flex, Heading, IconButton, Tooltip } from '@radix-ui/themes'
 import { useState } from 'react'
 import type { AgentSettings, AppState, ProfileInfo, SherpaAPI } from '../../shared/types'
+import { ErrorNotice } from './controls'
 import { IntegrationEditor } from './IntegrationEditor'
 import { AgentIcon, agentNames, cleanError } from './ui'
 
@@ -62,30 +64,33 @@ export function Integrations({ state, api, onState, disabled }: Props) {
   return (
     <section aria-labelledby="integrations-heading">
       <header className="settings-section-heading">
-        <h2 id="integrations-heading">Integrations</h2>
-        <button
+        <Heading as="h2" size="4" id="integrations-heading">
+          Integrations
+        </Heading>
+        <Button
+          variant="surface"
           type="button"
-          className="secondary-button"
           disabled={actionsDisabled}
           onClick={() => {
             setAdding(true)
             setError('')
           }}
         >
-          <Plus size={16} />
+          <PlusIcon width={16} height={16} />
           Add integration
-        </button>
+        </Button>
       </header>
       {state.configError && (
-        <div className="inline-error" role="alert">
+        <ErrorNotice>
           {state.configError}
-          <button
+          <Button
+            variant="ghost"
             type="button"
             onClick={() => void api.reloadConfig().catch((error) => setError(cleanError(error)))}
           >
             Retry
-          </button>
-        </div>
+          </Button>
+        </ErrorNotice>
       )}
       <ul className="command-list" aria-label="Saved integrations">
         {state.profiles.map((profile) => (
@@ -100,8 +105,8 @@ export function Integrations({ state, api, onState, disabled }: Props) {
               />
             ) : (
               <>
-                <div className="command-row">
-                  <div className="integration-summary">
+                <Flex align="center" gap="1">
+                  <Flex align="center" gap="4" className="integration-summary">
                     <AgentIcon harness={profile.harness} size={28} />
                     <span className="command-label">
                       <strong>{profile.name}</strong>
@@ -110,41 +115,47 @@ export function Integrations({ state, api, onState, disabled }: Props) {
                         {profile.options.model ? ` · ${profile.options.model}` : ''}
                       </span>
                     </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="icon-button command-action"
-                    aria-label={`Edit ${profile.name}`}
-                    title="Edit settings"
-                    disabled={actionsDisabled}
-                    onClick={() => {
-                      setEditing({ id: profile.id })
-                      setError('')
-                    }}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button command-action"
-                    aria-label={`Clone ${profile.name}`}
-                    title="Clone integration"
-                    disabled={actionsDisabled}
-                    onClick={() => void clone(profile)}
-                  >
-                    <Copy size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-button command-action command-delete"
-                    aria-label={`Delete ${profile.name}`}
-                    title="Delete settings"
-                    disabled={actionsDisabled}
-                    onClick={() => void remove(profile)}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
+                  </Flex>
+                  <Tooltip content="Edit settings">
+                    <IconButton
+                      variant="ghost"
+                      type="button"
+                      className="command-action"
+                      aria-label={`Edit ${profile.name}`}
+                      disabled={actionsDisabled}
+                      onClick={() => {
+                        setEditing({ id: profile.id })
+                        setError('')
+                      }}
+                    >
+                      <Pencil1Icon width={15} height={15} />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip content="Clone integration">
+                    <IconButton
+                      variant="ghost"
+                      type="button"
+                      className="command-action"
+                      aria-label={`Clone ${profile.name}`}
+                      disabled={actionsDisabled}
+                      onClick={() => void clone(profile)}
+                    >
+                      <CopyIcon width={15} height={15} />
+                    </IconButton>
+                  </Tooltip>
+                  <Tooltip content="Delete settings">
+                    <IconButton
+                      variant="ghost"
+                      type="button"
+                      className="command-action command-delete"
+                      aria-label={`Delete ${profile.name}`}
+                      disabled={actionsDisabled}
+                      onClick={() => void remove(profile)}
+                    >
+                      <TrashIcon width={15} height={15} />
+                    </IconButton>
+                  </Tooltip>
+                </Flex>
                 {profile.error && <p className="profile-error">{profile.error}</p>}
               </>
             )}
@@ -157,11 +168,7 @@ export function Integrations({ state, api, onState, disabled }: Props) {
         </p>
       )}
       {adding && <IntegrationEditor busy={busy || disabled} onSave={save} onCancel={cancelEdit} />}
-      {error && (
-        <p className="inline-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <ErrorNotice>{error}</ErrorNotice>}
     </section>
   )
 }

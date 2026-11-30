@@ -1,3 +1,4 @@
+import { Heading } from '@radix-ui/themes'
 import type {
   AppState,
   WalkthroughSettings as CheckoutSettings,
@@ -22,7 +23,9 @@ export function Settings({
 }) {
   return (
     <section className="settings-page">
-      <h1>Settings</h1>
+      <Heading as="h1" size="6">
+        Settings
+      </Heading>
       <ThemeSettings
         appearance={state.config.appearance}
         disabled={busy || !!state.configError}

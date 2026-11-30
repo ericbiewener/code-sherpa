@@ -1,4 +1,5 @@
-import { Loader2 } from 'lucide-react'
+import { Button, Flex, Grid, Select, Spinner, TextField } from '@radix-ui/themes'
+import { Label } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import {
   type AgentProfile,
@@ -12,6 +13,7 @@ import {
   piThinkingLevels,
 } from '../../shared/types'
 import { agentSettingsSchema } from '../../shared/validation'
+import { Disclosure, ErrorNotice, SelectField } from './controls'
 import { cleanError } from './ui'
 
 export function IntegrationEditor({
@@ -51,31 +53,32 @@ export function IntegrationEditor({
     key: string,
     choices: readonly (string | readonly [string, string])[],
   ) => (
-    <label>
+    <Label.Root>
       {label}
-      <select
-        aria-label={label}
-        value={options[key] ?? ''}
-        onChange={(event) => option(key, event.target.value)}
+      <SelectField
+        label={label}
+        disabled={busy}
+        value={String(options[key] ?? 'agent-default')}
+        onValueChange={(value) => option(key, value === 'agent-default' ? '' : value)}
       >
-        <option value="">Agent default</option>
+        <Select.Item value="agent-default">Agent default</Select.Item>
         {choices.map((choice) => {
           const [value, title] = typeof choice === 'string' ? [choice, choice] : choice
           return (
-            <option key={value} value={value}>
+            <Select.Item key={value} value={value}>
               {title}
-            </option>
+            </Select.Item>
           )
         })}
-      </select>
-    </label>
+      </SelectField>
+    </Label.Root>
   )
   return (
     <form
       className="integration-editor"
       aria-busy={busy}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !busy) onCancel()
+        if (event.key === 'Escape' && !event.defaultPrevented && !busy) onCancel()
       }}
       onSubmit={async (event) => {
         event.preventDefault()
@@ -100,29 +103,28 @@ export function IntegrationEditor({
       }}
     >
       <fieldset disabled={busy}>
-        <label>
+        <Label.Root>
           Integration
-          <select
-            aria-label="Integration"
+          <SelectField
+            label="Integration"
             required
+            disabled={busy}
+            placeholder="Choose an integration"
             value={harness}
-            onChange={(event) => {
-              setHarness(event.target.value as Harness)
+            onValueChange={(value) => {
+              setHarness(value as Harness)
               setOptions({})
               setConfigDir('')
               setError('')
             }}
           >
-            <option value="" disabled>
-              Choose an integration
-            </option>
             {harnesses.map((type) => (
-              <option key={type} value={type}>
+              <Select.Item key={type} value={type}>
                 {agentNames[type]}
-              </option>
+              </Select.Item>
             ))}
-          </select>
-        </label>
+          </SelectField>
+        </Label.Root>
         {profile?.migration && (
           <div className="migration-notice">
             <p>Review the settings converted from this saved command:</p>
@@ -140,40 +142,40 @@ export function IntegrationEditor({
         )}
         {harness && (
           <>
-            <label>
+            <Label.Root>
               Name
-              <input
+              <TextField.Root
                 ref={nameInput}
                 value={name}
                 maxLength={80}
                 placeholder={agentNames[harness]}
                 onChange={(event) => setName(event.target.value)}
               />
-            </label>
+            </Label.Root>
             <p className="settings-hint">
               Blank options use {agentNames[harness]}’s own settings. Changes apply to new sessions.
             </p>
-            <div className="settings-grid">
+            <Grid columns="2" gap="4">
               {harness === 'pi' && (
-                <label>
+                <Label.Root>
                   Provider
-                  <input
+                  <TextField.Root
                     value={options.provider ?? ''}
                     maxLength={200}
                     placeholder="Agent default"
                     onChange={(event) => option('provider', event.target.value.trim())}
                   />
-                </label>
+                </Label.Root>
               )}
-              <label>
+              <Label.Root>
                 Model
-                <input
+                <TextField.Root
                   value={options.model ?? ''}
                   maxLength={200}
                   placeholder="Agent default"
                   onChange={(event) => option('model', event.target.value.trim())}
                 />
-              </label>
+              </Label.Root>
               {harness === 'codex' && (
                 <>
                   {select('Reasoning effort', 'reasoningEffort', codexEfforts)}
@@ -200,9 +202,9 @@ export function IntegrationEditor({
                     ['auto', 'Automatic review'],
                     ['bypassPermissions', 'Bypass permissions'],
                   ])}
-                  <label>
+                  <Label.Root>
                     Maximum turns
-                    <input
+                    <TextField.Root
                       type="number"
                       min={1}
                       max={10000}
@@ -216,19 +218,19 @@ export function IntegrationEditor({
                         )
                       }
                     />
-                  </label>
+                  </Label.Root>
                 </>
               )}
               {harness === 'pi' && select('Thinking level', 'thinking', piThinkingLevels)}
-            </div>
+            </Grid>
             {harness === 'pi' && (
               <p className="settings-hint">
                 A provider requires a model. Tool access follows Pi’s configuration and extensions.
               </p>
             )}
-            <label>
+            <Label.Root>
               Configuration directory ({agentConfigDirectories[harness].variable})
-              <input
+              <TextField.Root
                 aria-label={agentConfigDirectories[harness].variable}
                 value={configDir}
                 maxLength={4096}
@@ -236,42 +238,41 @@ export function IntegrationEditor({
                 placeholder={`Inherited environment or ${agentConfigDirectories[harness].defaultPath}`}
                 onChange={(event) => setConfigDir(event.target.value)}
               />
-            </label>
+            </Label.Root>
             <p className="settings-hint">
               Optional. Use an absolute path or ~/path, without quotes. Leave blank to inherit your
               environment or the agent’s default.
             </p>
-            <details className="executable-settings" open={!!profile?.executable}>
-              <summary>Executable location</summary>
-              <label>
+            <Disclosure
+              className="executable-settings"
+              defaultOpen={!!profile?.executable}
+              label="Executable location"
+            >
+              <Label.Root>
                 Executable path
-                <input
+                <TextField.Root
                   value={executable}
                   maxLength={4096}
                   spellCheck={false}
                   placeholder={`${harness} (from PATH)`}
                   onChange={(event) => setExecutable(event.target.value)}
                 />
-              </label>
+              </Label.Root>
               <p className="settings-hint">
                 Optional path to the installed executable. Paths with spaces need no quotes.
               </p>
-            </details>
+            </Disclosure>
           </>
         )}
-        {error && (
-          <p className="inline-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="command-editor-actions">
-          <button type="submit" className="primary-button" disabled={!harness || busy}>
-            {busy && <Loader2 size={15} className="spin" />}Save settings
-          </button>
-          <button type="button" className="secondary-button" onClick={onCancel}>
+        {error && <ErrorNotice>{error}</ErrorNotice>}
+        <Flex justify="end" gap="2">
+          <Button variant="solid" type="submit" disabled={!harness || busy}>
+            {busy && <Spinner size="1" />}Save settings
+          </Button>
+          <Button variant="surface" type="button" onClick={onCancel}>
             Cancel
-          </button>
-        </div>
+          </Button>
+        </Flex>
       </fieldset>
     </form>
   )

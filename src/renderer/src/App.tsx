@@ -1,7 +1,9 @@
-import { Activity, useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { Button, Theme } from '@radix-ui/themes'
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { colorScheme, resolveTheme } from '../../shared/themes'
 import type { AppState, NewSession } from '../../shared/types'
 import { Conversation } from './Conversation'
+import { ErrorNotice } from './controls'
 import { Navigation } from './Navigation'
 import { Settings } from './Settings'
 import { themeVariables } from './theme'
@@ -17,15 +19,16 @@ export function App() {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const appearance = state?.config.appearance
+  const colors = useMemo(() => resolveTheme(appearance).colors, [appearance])
+  const scheme = colorScheme(colors)
   const ready = !!state || !api
   useLayoutEffect(() => {
     if (!ready) return
-    const { colors } = resolveTheme(appearance)
     const style = document.documentElement.style
-    style.colorScheme = colorScheme(colors)
+    style.colorScheme = scheme
     for (const [name, value] of Object.entries(themeVariables(colors)))
       style.setProperty(name, value)
-  }, [appearance, ready])
+  }, [colors, scheme, ready])
   const perform = useCallback(async (action: () => Promise<unknown>) => {
     try {
       await action()
@@ -109,67 +112,65 @@ export function App() {
   }
 
   return (
-    <main className="app-shell">
-      <Navigation
-        session={settingsOpen ? undefined : active}
-        settingsOpen={settingsOpen}
-        disabled={pending}
-        onBack={() => {
-          setSelected(null)
-          void refreshConfig()
-        }}
-        onOpenCheckout={(id) => void perform(() => api.openCheckout(id))}
-        onOpenPullRequest={(url) => void perform(() => api.openExternal(url))}
-        onToggleSettings={() => showSettings(!settingsOpen)}
-      />
-      {error && (
-        <div className="inline-error" role="alert">
-          {error}
-          <button type="button" onClick={() => setError('')}>
-            Dismiss
-          </button>
-        </div>
-      )}
-      {state.storageError && (
-        <div className="inline-error" role="alert">
-          {state.storageError}
-        </div>
-      )}
-      <Activity mode={settingsOpen ? 'hidden' : 'visible'}>
-        {active ? (
-          <Conversation
-            key={active.id}
-            session={active}
-            profiles={state.profiles}
-            api={api}
-            draft={drafts[active.id] ?? ''}
-            onDraft={(text) => setDrafts((current) => ({ ...current, [active.id]: text }))}
-            perform={perform}
-          />
-        ) : (
-          <Walkthrough
+    <Theme appearance={scheme} panelBackground="solid" asChild>
+      <main className="app-shell">
+        <Navigation
+          session={settingsOpen ? undefined : active}
+          settingsOpen={settingsOpen}
+          disabled={pending}
+          onBack={() => {
+            setSelected(null)
+            void refreshConfig()
+          }}
+          onOpenCheckout={(id) => void perform(() => api.openCheckout(id))}
+          onOpenPullRequest={(url) => void perform(() => api.openExternal(url))}
+          onToggleSettings={() => showSettings(!settingsOpen)}
+        />
+        {error && (
+          <ErrorNotice>
+            {error}
+            <Button variant="ghost" type="button" onClick={() => setError('')}>
+              Dismiss
+            </Button>
+          </ErrorNotice>
+        )}
+        {state.storageError && <ErrorNotice>{state.storageError}</ErrorNotice>}
+        <Activity mode={settingsOpen ? 'hidden' : 'visible'}>
+          {active ? (
+            <Conversation
+              key={active.id}
+              session={active}
+              profiles={state.profiles}
+              api={api}
+              draft={drafts[active.id] ?? ''}
+              onDraft={(text) => setDrafts((current) => ({ ...current, [active.id]: text }))}
+              perform={perform}
+            />
+          ) : (
+            <Walkthrough
+              state={state}
+              busy={pending}
+              onStart={startSession}
+              onResume={resumeSession}
+              onManageIntegrations={() => showSettings(true)}
+              onReload={() => api.reloadConfig()}
+            />
+          )}
+        </Activity>
+        {settingsOpen && (
+          <Settings
             state={state}
+            api={api}
+            onState={setState}
             busy={pending}
-            onStart={startSession}
-            onResume={resumeSession}
-            onManageIntegrations={() => showSettings(true)}
-            onReload={() => api.reloadConfig()}
+            onSaveCheckoutSettings={async (change) => {
+              await api.updateWalkthroughSettings(change, 'merge')
+              setState(await api.getState())
+            }}
           />
         )}
-      </Activity>
-      {settingsOpen && (
-        <Settings
-          state={state}
-          api={api}
-          onState={setState}
-          busy={pending}
-          onSaveCheckoutSettings={async (change) => {
-            await api.updateWalkthroughSettings(change, 'merge')
-            setState(await api.getState())
-          }}
-        />
-      )}
-    </main>
+      </main>
+    </Theme>
   )
 }
 

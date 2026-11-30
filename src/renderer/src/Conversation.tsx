@@ -1,16 +1,26 @@
 import {
-  ArrowUp,
-  Check,
-  ChevronDown,
-  CircleHelp,
-  FileCode2,
-  Info,
-  Loader2,
-  ShieldCheck,
-  Square,
-  Terminal,
-  X,
-} from 'lucide-react'
+  ArrowUpIcon,
+  CheckIcon,
+  CodeIcon,
+  Cross2Icon,
+  InfoCircledIcon,
+  KeyboardIcon,
+  LockClosedIcon,
+  QuestionMarkCircledIcon,
+  StopIcon,
+} from '@radix-ui/react-icons'
+import {
+  Button,
+  Callout,
+  Card,
+  Flex,
+  IconButton,
+  Select,
+  Spinner,
+  TextArea,
+  TextField,
+} from '@radix-ui/themes'
+import { Label, ToggleGroup } from 'radix-ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   Interaction,
@@ -21,6 +31,7 @@ import type {
   TranscriptItem,
 } from '../../shared/types'
 import type { Perform } from './App'
+import { Disclosure, SelectField } from './controls'
 import { MessageMarkdown, StepCard } from './StepCard'
 import { AgentIcon, agentNames } from './ui'
 import { WalkthroughIndex } from './WalkthroughIndex'
@@ -191,28 +202,28 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
 
   const firstStep = pages.find((page) => page.number === 1)
   const beginButton = (
-    <button
+    <Button
+      variant="surface"
       type="button"
-      className="secondary-button"
       disabled={busy || sending || !!session.settingsMigration}
       onClick={() => (firstStep ? jumpToPage(firstStep.id) : void advance())}
     >
       Begin walkthrough
-    </button>
+    </Button>
   )
   const advanceButton =
     session.snapshot &&
     (viewingOverview
       ? beginButton
       : !latest?.final && (
-          <button
+          <Button
+            variant="surface"
             type="button"
-            className="secondary-button"
             disabled={busy || sending || !!session.settingsMigration}
             onClick={() => void advance()}
           >
             {!latest ? 'Request overview' : readingHistory ? 'Continue from latest' : 'Next step'}
-          </button>
+          </Button>
         ))
 
   return (
@@ -229,38 +240,35 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
             This session’s old command needs review. Save settings for {agentNames[session.harness]}{' '}
             in Manage integrations, then choose them here to resume.
           </p>
-          <details>
-            <summary>Previous command</summary>
+          <Disclosure label="Previous command">
             <code className="legacy-command">{session.settingsMigration.command}</code>
             <ul>
               {[...new Set(session.settingsMigration.issues)].map((issue) => (
                 <li key={issue}>{issue}</li>
               ))}
             </ul>
-          </details>
-          <label>
+          </Disclosure>
+          <Label.Root>
             Resume with settings
-            <select
-              aria-label="Resume with settings"
+            <SelectField
+              label="Resume with settings"
               required
+              placeholder="Choose settings"
               value={replacementProfile}
-              onChange={(event) => setReplacementProfile(event.target.value)}
+              onValueChange={setReplacementProfile}
             >
-              <option value="" disabled>
-                Choose settings
-              </option>
               {profiles
                 .filter((profile) => profile.harness === session.harness && !profile.migration)
                 .map((profile) => (
-                  <option key={profile.id} value={profile.id}>
+                  <Select.Item key={profile.id} value={profile.id}>
                     {profile.name}
-                  </option>
+                  </Select.Item>
                 ))}
-            </select>
-          </label>
-          <button type="submit" className="primary-button" disabled={!replacementProfile}>
+            </SelectField>
+          </Label.Root>
+          <Button variant="solid" type="submit" disabled={!replacementProfile}>
             Use these settings
-          </button>
+          </Button>
         </form>
       )}
       <div className="transcript-pane">
@@ -303,14 +311,15 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
                         {activePage ? 'Preparing walkthrough response…' : 'Preparing PR overview…'}
                       </div>
                     ) : (
-                      <details key={message.id} className="step-format-error">
-                        <summary>
-                          This step could not be displayed. View the agent’s response
-                        </summary>
+                      <Disclosure
+                        key={message.id}
+                        className="step-format-error"
+                        label="This step could not be displayed. View the agent’s response"
+                      >
                         <pre>{message.text}</pre>
-                        <button
+                        <Button
+                          variant="surface"
                           type="button"
-                          className="secondary-button"
                           disabled={busy}
                           onClick={() =>
                             void perform(() =>
@@ -322,8 +331,8 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
                           }
                         >
                           Request corrected step
-                        </button>
-                      </details>
+                        </Button>
+                      </Disclosure>
                     )
                   ) : (
                     <Message
@@ -336,19 +345,23 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
                   ),
                 )}
                 {index === sections.length - 1 && busy && !session.interactions.length && (
-                  <div className="working-indicator">
-                    <Loader2 size={14} className="spin" />
+                  <Flex className="working-indicator">
+                    <Spinner size="1" />
                     {session.status === 'starting'
                       ? 'Connecting to your agent…'
                       : `${agentNames[session.harness]} is working…`}
-                  </div>
+                  </Flex>
                 )}
                 {index === sections.length - 1 && session.error && (
-                  <div className="session-error" role="alert">
-                    <strong>The session needs attention</strong>
-                    <pre>{session.error}</pre>
-                    <p>Check your CLI login or configuration, then send a message to reconnect.</p>
-                  </div>
+                  <Callout.Root className="session-error" role="alert">
+                    <div>
+                      <strong>The session needs attention</strong>
+                      <pre>{session.error}</pre>
+                      <p>
+                        Check your CLI login or configuration, then send a message to reconnect.
+                      </p>
+                    </div>
+                  </Callout.Root>
                 )}
               </div>
             ))}
@@ -367,9 +380,9 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
             perform={perform}
           />
         ))}
-        <div className="composer-row">
+        <Flex align="center" gap="3">
           <div className={`composer ${busy ? 'busy' : ''}`}>
-            <textarea
+            <TextArea
               ref={composer}
               value={draft}
               aria-label="Message your agent"
@@ -383,36 +396,38 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
                 }
               }}
             />
-            <div className="composer-bottom">
+            <Flex align="center" justify="between" gap="3" mt="2" className="composer-bottom">
               <span>
                 <AgentIcon harness={session.harness} size={14} />
                 {session.model ?? agentNames[session.harness]}
               </span>
               {busy ? (
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   className="stop-button"
                   aria-label="Stop turn"
                   onClick={() => void perform(() => api.interrupt(session.id))}
                 >
-                  <Square size={12} fill="currentColor" />
+                  <StopIcon width={12} height={12} fill="currentColor" />
                   Stop
-                </button>
+                </Button>
               ) : (
-                <button
+                <IconButton
+                  variant="solid"
                   type="button"
                   className="send-button"
                   aria-label="Send message"
                   disabled={!draft.trim() || sending || !!session.settingsMigration}
                   onClick={() => void send()}
                 >
-                  <ArrowUp size={19} />
-                </button>
+                  <ArrowUpIcon width={19} height={19} />
+                </IconButton>
               )}
-            </div>
+            </Flex>
           </div>
           {advanceButton}
-        </div>
+        </Flex>
         <div className="composer-hint">
           <span>
             {busy
@@ -439,41 +454,44 @@ function Message({
   if (message.role === 'notice')
     return (
       <div className="notice-message">
-        <Info size={13} />
+        <InfoCircledIcon width={13} height={13} />
         <span>{message.text}</span>
       </div>
     )
   if (message.role === 'tool')
     return (
-      <details className={`tool-message ${message.state}`}>
-        <summary>
-          {message.state === 'running' ? (
-            <Loader2 size={14} className="spin" />
-          ) : message.state === 'error' ? (
-            <X size={14} />
-          ) : (
-            <Check size={14} />
-          )}
-          <span>{message.title || 'Tool result'}</span>
-          {message.input && <code>{toolSummary(message.input)}</code>}
-          <ChevronDown size={14} />
-        </summary>
+      <Disclosure
+        className={`tool-message ${message.state}`}
+        label={
+          <>
+            {message.state === 'running' ? (
+              <Spinner size="1" />
+            ) : message.state === 'error' ? (
+              <Cross2Icon width={14} height={14} />
+            ) : (
+              <CheckIcon width={14} height={14} />
+            )}
+            <span>{message.title || 'Tool result'}</span>
+            {message.input && <code>{toolSummary(message.input)}</code>}
+          </>
+        }
+      >
         <div className="tool-body">
           {message.input && (
             <>
-              <div className="tool-label">
-                <Terminal size={12} />
+              <Flex className="tool-label">
+                <KeyboardIcon width={12} height={12} />
                 INPUT
-              </div>
+              </Flex>
               <pre>{message.input}</pre>
             </>
           )}
           {message.text && (
             <>
-              <div className="tool-label">
-                <FileCode2 size={12} />
+              <Flex className="tool-label">
+                <CodeIcon width={12} height={12} />
                 OUTPUT
-              </div>
+              </Flex>
               <pre>{message.text}</pre>
             </>
           )}
@@ -481,12 +499,12 @@ function Message({
             <p>{message.state === 'running' ? 'Waiting for output…' : 'No output returned.'}</p>
           )}
         </div>
-      </details>
+      </Disclosure>
     )
   if (!message.text && message.role === 'assistant') return null
   return (
     <article className={`message ${message.role}`}>
-      <div className="message-meta">
+      <Flex className="message-meta">
         {message.role === 'assistant' && (
           <span>
             <AgentIcon harness={harness} size={15} />
@@ -499,7 +517,7 @@ function Message({
             minute: '2-digit',
           })}
         </time>
-      </div>
+      </Flex>
       <div className="message-content">
         <MessageMarkdown text={message.text} api={api} perform={perform} />
       </div>
@@ -539,96 +557,96 @@ function InteractionCard({
     setBusy(false)
   }
   return (
-    <section
-      className="interaction-card"
-      aria-label={isQuestion ? 'Agent question' : 'Approval request'}
-    >
-      <div className="interaction-heading">
-        {isQuestion ? <CircleHelp size={18} /> : <ShieldCheck size={18} />}
-        <strong>{interaction.title}</strong>
-        <span>YOUR INPUT</span>
-      </div>
-      {interaction.detail && <pre className="interaction-detail">{interaction.detail}</pre>}
-      {interaction.questions?.map((q) => (
-        <div className="question" key={q.id}>
-          <label htmlFor={`question-${interaction.id}-${q.id}`}>{q.label}</label>
-          {q.options && (
-            <div className="question-options">
-              {q.options.map((option) => (
-                <button
-                  type="button"
-                  key={option}
-                  disabled={busy}
-                  className={
-                    (
-                      q.multiple
-                        ? (answers[q.id] ?? '').split(', ').includes(option)
-                        : answers[q.id] === option
-                    )
-                      ? 'chosen'
-                      : ''
-                  }
-                  onClick={() =>
-                    setAnswers((old) => {
-                      const selected = (old[q.id] ?? '').split(', ').filter(Boolean)
-                      return {
-                        ...old,
-                        [q.id]: q.multiple
-                          ? (selected.includes(option)
-                              ? selected.filter((x) => x !== option)
-                              : [...selected, option]
-                            ).join(', ')
-                          : option,
-                      }
-                    })
-                  }
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-          )}
-          {q.multiline ? (
-            <textarea
-              id={`question-${interaction.id}-${q.id}`}
-              rows={5}
-              value={answers[q.id] ?? ''}
-              onChange={(e) => setAnswers((old) => ({ ...old, [q.id]: e.target.value }))}
-              disabled={busy}
-            />
+    <Card asChild variant="classic">
+      <section
+        className="interaction-card"
+        aria-label={isQuestion ? 'Agent question' : 'Approval request'}
+      >
+        <Flex className="interaction-heading">
+          {isQuestion ? (
+            <QuestionMarkCircledIcon width={18} height={18} />
           ) : (
-            <input
-              id={`question-${interaction.id}-${q.id}`}
-              type={q.secret ? 'password' : 'text'}
-              value={answers[q.id] ?? ''}
-              onChange={(e) => setAnswers((old) => ({ ...old, [q.id]: e.target.value }))}
-              placeholder={q.options ? 'Choose above, or write your own answer' : 'Your answer'}
-              disabled={busy}
-            />
+            <LockClosedIcon width={18} height={18} />
           )}
-        </div>
-      ))}
-      <div className="interaction-actions">
-        <button
-          type="button"
-          className="secondary-button"
-          disabled={busy}
-          onClick={() => void respond(false)}
-        >
-          {isQuestion ? 'Cancel' : 'Deny'}
-        </button>
-        <button
-          type="button"
-          className="primary-button"
-          disabled={
-            busy || (isQuestion && interaction.questions?.some((q) => !answers[q.id]?.trim()))
-          }
-          onClick={() => void respond(true)}
-        >
-          {busy && <Loader2 size={14} className="spin" />}
-          {isQuestion ? 'Send answer' : (interaction.approveLabel ?? 'Allow once')}
-        </button>
-      </div>
-    </section>
+          <strong>{interaction.title}</strong>
+          <span>YOUR INPUT</span>
+        </Flex>
+        {interaction.detail && <pre className="interaction-detail">{interaction.detail}</pre>}
+        {interaction.questions?.map((q) => (
+          <div className="question" key={q.id}>
+            <Label.Root htmlFor={`question-${interaction.id}-${q.id}`}>{q.label}</Label.Root>
+            {q.options && (
+              <ToggleGroup.Root
+                className="question-options"
+                aria-label={q.label}
+                disabled={busy}
+                {...(q.multiple
+                  ? {
+                      type: 'multiple' as const,
+                      value: (answers[q.id] ?? '').split(', ').filter(Boolean),
+                      onValueChange: (values: string[]) =>
+                        setAnswers((old) => ({ ...old, [q.id]: values.join(', ') })),
+                    }
+                  : {
+                      type: 'single' as const,
+                      value: answers[q.id] ?? '',
+                      onValueChange: (value: string) => {
+                        if (value) setAnswers((old) => ({ ...old, [q.id]: value }))
+                      },
+                    })}
+              >
+                {q.options.map((option) => (
+                  <ToggleGroup.Item key={option} value={option} asChild>
+                    <Button variant="surface" size="1">
+                      {option}
+                    </Button>
+                  </ToggleGroup.Item>
+                ))}
+              </ToggleGroup.Root>
+            )}
+            {q.multiline ? (
+              <TextArea
+                id={`question-${interaction.id}-${q.id}`}
+                resize="vertical"
+                rows={5}
+                value={answers[q.id] ?? ''}
+                onChange={(e) => setAnswers((old) => ({ ...old, [q.id]: e.target.value }))}
+                disabled={busy}
+              />
+            ) : (
+              <TextField.Root
+                id={`question-${interaction.id}-${q.id}`}
+                type={q.secret ? 'password' : 'text'}
+                value={answers[q.id] ?? ''}
+                onChange={(e) => setAnswers((old) => ({ ...old, [q.id]: e.target.value }))}
+                placeholder={q.options ? 'Choose above, or write your own answer' : 'Your answer'}
+                disabled={busy}
+              />
+            )}
+          </div>
+        ))}
+        <Flex justify="end" gap="2" mt="4">
+          <Button
+            variant="surface"
+            type="button"
+            disabled={busy}
+            onClick={() => void respond(false)}
+          >
+            {isQuestion ? 'Cancel' : 'Deny'}
+          </Button>
+          <Button
+            variant="solid"
+            type="button"
+            disabled={
+              busy || (isQuestion && interaction.questions?.some((q) => !answers[q.id]?.trim()))
+            }
+            onClick={() => void respond(true)}
+          >
+            {busy && <Spinner size="1" />}
+            {isQuestion ? 'Send answer' : (interaction.approveLabel ?? 'Allow once')}
+          </Button>
+        </Flex>
+      </section>
+    </Card>
   )
 }

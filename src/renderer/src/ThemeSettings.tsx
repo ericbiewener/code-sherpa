@@ -1,5 +1,17 @@
-import { FileCode2, FileInput, Pencil, Plus } from 'lucide-react'
+import { ChevronRightIcon, CodeIcon, EnterIcon, Pencil1Icon, PlusIcon } from '@radix-ui/react-icons'
+import {
+  AlertDialog,
+  Button,
+  Flex,
+  Grid,
+  Heading,
+  Select,
+  TextField,
+  Tooltip,
+} from '@radix-ui/themes'
+import { Accordion, Label } from 'radix-ui'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   type Appearance,
   builtInThemes,
@@ -15,6 +27,7 @@ import {
   type ThemeChange,
   type ThemeColors,
 } from '../../shared/themes'
+import { ErrorNotice, SelectField } from './controls'
 import { themeVariables } from './theme'
 import { cleanError } from './ui'
 
@@ -65,81 +78,86 @@ export function ThemeSettings({
   return (
     <section className="theme-settings" aria-labelledby="appearance-heading">
       <header className="settings-section-heading">
-        <h2 id="appearance-heading">Appearance</h2>
-        <div className="theme-choice-controls">
-          <button
-            type="button"
-            className="secondary-button"
-            aria-describedby="theme-import-tip"
-            {...{ interestfor: 'theme-import-tip' }}
-            disabled={actionsDisabled}
-            onClick={() =>
-              void run(async () => {
-                const draft = await onImport()
-                if (draft) edit(draft)
-              })
-            }
+        <Heading as="h2" size="4" id="appearance-heading">
+          Appearance
+        </Heading>
+        <Flex align="center" gap="2">
+          <Tooltip
+            side="bottom"
+            align="end"
+            maxWidth="min(32ch, var(--radix-tooltip-content-available-width))"
+            content="To import your current VS Code setup, run Developer: Generate Color Theme From Current Settings in its Command Palette and save the JSON."
           >
-            <FileInput size={16} /> Import VS Code theme
-          </button>
-          <span id="theme-import-tip" role="tooltip" popover="hint">
-            To import your current VS Code setup, run Developer: Generate Color Theme From Current
-            Settings in its Command Palette and save the JSON.
-          </span>
-          <button
+            <Button
+              variant="surface"
+              type="button"
+              disabled={actionsDisabled}
+              onClick={() =>
+                void run(async () => {
+                  const draft = await onImport()
+                  if (draft) edit(draft)
+                })
+              }
+            >
+              <EnterIcon width={16} height={16} /> Import VS Code theme
+            </Button>
+          </Tooltip>
+          <Button
+            variant="surface"
             type="button"
-            className="secondary-button"
             disabled={actionsDisabled}
             onClick={() =>
               edit({ base: custom?.base ?? active.id, name: '', colors: custom?.colors ?? {} })
             }
           >
-            <Plus size={16} /> New theme
-          </button>
-        </div>
+            <PlusIcon width={16} height={16} /> New theme
+          </Button>
+        </Flex>
       </header>
-      <div className="theme-choice">
-        <label htmlFor="active-theme">Color theme</label>
-        <div className="theme-choice-controls">
-          <select
+      <Grid className="theme-choice">
+        <Label.Root htmlFor="active-theme">Color theme</Label.Root>
+        <Flex align="center" gap="2">
+          <SelectField
             id="active-theme"
             disabled={actionsDisabled}
             value={active.id}
-            onChange={(event) => void change({ action: 'select', id: event.target.value })}
+            onValueChange={(id) => void change({ action: 'select', id })}
           >
             {(['dark', 'light'] as const).map((scheme) => (
-              <optgroup key={scheme} label={`Built-in ${scheme} themes`}>
+              <Select.Group key={scheme}>
+                <Select.Label>Built-in {scheme} themes</Select.Label>
                 {builtInThemes
                   .filter((theme) => colorScheme(theme.colors) === scheme)
                   .map((theme) => (
-                    <option key={theme.id} value={theme.id}>
+                    <Select.Item key={theme.id} value={theme.id}>
                       {theme.name}
-                    </option>
+                    </Select.Item>
                   ))}
-              </optgroup>
+              </Select.Group>
             ))}
             {!!appearance?.customThemes?.length && (
-              <optgroup label="My themes">
+              <Select.Group>
+                <Select.Label>My themes</Select.Label>
                 {appearance.customThemes.map((theme) => (
-                  <option key={theme.id} value={theme.id}>
+                  <Select.Item key={theme.id} value={theme.id}>
                     {theme.name}
-                  </option>
+                  </Select.Item>
                 ))}
-              </optgroup>
+              </Select.Group>
             )}
-          </select>
+          </SelectField>
           {custom && (
-            <button
+            <Button
+              variant="surface"
               type="button"
-              className="secondary-button"
               disabled={disabled || busy || !!editing}
               onClick={() => edit(custom)}
             >
-              <Pencil size={14} /> Edit theme
-            </button>
+              <Pencil1Icon width={14} height={14} /> Edit theme
+            </Button>
           )}
-        </div>
-      </div>
+        </Flex>
+      </Grid>
       {editing && (
         <ThemeEditor
           initial={editing}
@@ -148,11 +166,7 @@ export function ThemeSettings({
           onChange={change}
         />
       )}
-      {error && (
-        <p className="inline-error" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <ErrorNotice>{error}</ErrorNotice>}
     </section>
   )
 }
@@ -169,7 +183,7 @@ function ThemeEditor({
   onCancel: () => void
 }) {
   const [draft, setDraft] = useState(initial)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [openGroups, setOpenGroups] = useState(['Interface'])
   const nameInput = useRef<HTMLInputElement>(null)
   useEffect(() => {
     nameInput.current?.focus()
@@ -202,14 +216,14 @@ function ThemeEditor({
       className="theme-editor"
       onSubmit={save}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !disabled) onCancel()
+        if (event.key === 'Escape' && !event.defaultPrevented && !disabled) onCancel()
       }}
     >
       <fieldset disabled={disabled}>
         <legend>{draft.id ? 'Edit theme' : 'New theme'}</legend>
-        <label className="theme-name">
+        <Label.Root className="theme-name">
           Theme name
-          <input
+          <TextField.Root
             ref={nameInput}
             value={draft.name}
             maxLength={80}
@@ -217,78 +231,101 @@ function ThemeEditor({
             pattern=".*\S.*"
             onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           />
-        </label>
+        </Label.Root>
         <ThemePreview colors={preview} />
-        {Object.entries(colorGroups).map(([group, labels]) => (
-          <details className="theme-group" key={group} open={group === 'Interface'}>
-            <summary>{group}</summary>
-            <div className="theme-fields">
-              {Object.entries(labels).map(([key, label]) => {
-                const token = key as ColorToken
-                const value = draft.colors[token] ?? base.colors[token]
-                const update = (color: string) =>
-                  setDraft({ ...draft, colors: { ...draft.colors, [token]: color } })
-                return (
-                  <div key={token} className="theme-field">
-                    <label htmlFor={`theme-${token}`}>{label}</label>
-                    <div className="color-inputs">
-                      <input
-                        type="color"
-                        aria-label={`Pick ${label.toLowerCase()} color`}
-                        value={preview[token]}
-                        onChange={(event) => update(event.target.value)}
-                      />
-                      <input
-                        id={`theme-${token}`}
-                        spellCheck={false}
-                        autoComplete="off"
-                        value={value}
-                        pattern="#[0-9a-fA-F]{6}"
-                        required
-                        title="Use a six-digit hex color, such as #667788"
-                        onChange={(event) => update(event.target.value)}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </details>
-        ))}
-        <div className="theme-editor-actions">
+        <Accordion.Root type="multiple" value={openGroups} onValueChange={setOpenGroups}>
+          {Object.entries(colorGroups).map(([group, labels]) => (
+            <Accordion.Item className="theme-group" key={group} value={group}>
+              <Accordion.Header asChild>
+                <Heading as="h3" size="2">
+                  <Accordion.Trigger asChild>
+                    <Button variant="ghost" className="disclosure-trigger">
+                      {group}
+                      <ChevronRightIcon aria-hidden="true" />
+                    </Button>
+                  </Accordion.Trigger>
+                </Heading>
+              </Accordion.Header>
+              <Accordion.Content
+                className="disclosure-content"
+                forceMount
+                onInvalidCapture={() => {
+                  // Reveal invalid fields before Chromium tries to focus them.
+                  if (!openGroups.includes(group))
+                    flushSync(() => setOpenGroups((groups) => [...groups, group]))
+                }}
+              >
+                <Grid className="theme-fields">
+                  {Object.entries(labels).map(([key, label]) => {
+                    const token = key as ColorToken
+                    const value = draft.colors[token] ?? base.colors[token]
+                    const update = (color: string) =>
+                      setDraft({ ...draft, colors: { ...draft.colors, [token]: color } })
+                    return (
+                      <div key={token} className="theme-field">
+                        <Label.Root htmlFor={`theme-${token}`}>{label}</Label.Root>
+                        <Flex className="color-inputs">
+                          <input
+                            type="color"
+                            aria-label={`Pick ${label.toLowerCase()} color`}
+                            value={preview[token]}
+                            onChange={(event) => update(event.target.value)}
+                          />
+                          <Tooltip content="Use a six-digit hex color, such as #667788">
+                            <TextField.Root
+                              id={`theme-${token}`}
+                              spellCheck={false}
+                              autoComplete="off"
+                              value={value}
+                              pattern="#[0-9a-fA-F]{6}"
+                              required
+                              onChange={(event) => update(event.target.value)}
+                            />
+                          </Tooltip>
+                        </Flex>
+                      </div>
+                    )
+                  })}
+                </Grid>
+              </Accordion.Content>
+            </Accordion.Item>
+          ))}
+        </Accordion.Root>
+        <Flex align="center" justify="end" gap="2" className="theme-editor-actions">
           {draft.id && (
-            <button className="theme-delete" type="button" onClick={() => setConfirmDelete(true)}>
-              Delete theme
-            </button>
+            <AlertDialog.Root>
+              <AlertDialog.Trigger>
+                <Button type="button" variant="ghost" className="theme-delete">
+                  Delete theme
+                </Button>
+              </AlertDialog.Trigger>
+              <AlertDialog.Content maxWidth="390px">
+                <AlertDialog.Title>Delete theme</AlertDialog.Title>
+                <AlertDialog.Description>
+                  Delete “{initial.name}” and switch to {base.name}?
+                </AlertDialog.Description>
+                <Flex justify="end" gap="2" mt="4">
+                  <AlertDialog.Cancel>
+                    <Button variant="surface">Keep theme</Button>
+                  </AlertDialog.Cancel>
+                  <AlertDialog.Action>
+                    <Button
+                      onClick={() => draft.id && void onChange({ action: 'delete', id: draft.id })}
+                    >
+                      Confirm delete
+                    </Button>
+                  </AlertDialog.Action>
+                </Flex>
+              </AlertDialog.Content>
+            </AlertDialog.Root>
           )}
-          <button type="button" className="secondary-button" onClick={onCancel}>
+          <Button variant="surface" type="button" onClick={onCancel}>
             Cancel
-          </button>
-          <button type="submit" className="primary-button">
+          </Button>
+          <Button variant="solid" type="submit">
             Save and apply
-          </button>
-        </div>
-        {confirmDelete && draft.id && (
-          <div className="theme-confirm">
-            <p>
-              Delete “{initial.name}” and switch to {base.name}?
-            </p>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setConfirmDelete(false)}
-            >
-              Keep theme
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => draft.id && void onChange({ action: 'delete', id: draft.id })}
-            >
-              Confirm delete
-            </button>
-          </div>
-        )}
+          </Button>
+        </Flex>
       </fieldset>
     </form>
   )
@@ -307,7 +344,7 @@ function ThemePreview({ colors }: { colors: ThemeColors }) {
       </figcaption>
       <div className="reference-card">
         <div className="theme-preview-file">
-          <FileCode2 size={14} /> <code>config.ts</code>
+          <CodeIcon width={14} height={14} /> <code>config.ts</code>
         </div>
         <code>
           <span className="code-line" style={{ color: 'var(--syntax-comment)' }}>

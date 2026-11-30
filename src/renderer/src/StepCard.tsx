@@ -1,4 +1,5 @@
-import { ExternalLink, MessageSquarePlus } from 'lucide-react'
+import { ChatBubbleIcon, ExternalLinkIcon } from '@radix-ui/react-icons'
+import { Heading, IconButton, Link, Tooltip } from '@radix-ui/themes'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -17,7 +18,7 @@ export function MessageMarkdown({ text, api, perform }: Actions & { text: string
       remarkPlugins={[remarkGfm]}
       components={{
         a: ({ href, children }) => (
-          <a
+          <Link
             href={href}
             onClick={(event) => {
               event.preventDefault()
@@ -25,7 +26,7 @@ export function MessageMarkdown({ text, api, perform }: Actions & { text: string
             }}
           >
             {children}
-          </a>
+          </Link>
         ),
         img: ({ alt }) => <span className="image-placeholder">[Image: {alt ?? 'image'}]</span>,
       }}
@@ -60,7 +61,9 @@ export function StepCard({
               : `Step ${number}`}
           {step.final && ' · Wrap-up'}
         </span>
-        <h2>{step.title}</h2>
+        <Heading as="h2" size="4">
+          {step.title}
+        </Heading>
       </header>
       {step.step.map((block, index) => (
         <section
@@ -147,22 +150,26 @@ function ReferenceCard({
       <figcaption>
         <span className="ref-revision">{reference.commit}</span>
         <code>{location}</code>
-        <button
-          type="button"
-          aria-label={`Add ${location} to chat`}
-          title="Add to chat (⌘L adds the most visible reference)"
-          onClick={() => onAddReference(location)}
-        >
-          <MessageSquarePlus size={15} />
-        </button>
-        <button
-          type="button"
-          aria-label={`Open ${reference.path} in VS Code`}
-          title="Open in VS Code"
-          onClick={() => void perform(() => api.openReference(id, reference))}
-        >
-          <ExternalLink size={15} />
-        </button>
+        <Tooltip content="Add to chat (⌘L adds the most visible reference)">
+          <IconButton
+            variant="ghost"
+            type="button"
+            aria-label={`Add ${location} to chat`}
+            onClick={() => onAddReference(location)}
+          >
+            <ChatBubbleIcon width={15} height={15} />
+          </IconButton>
+        </Tooltip>
+        <Tooltip content="Open in VS Code">
+          <IconButton
+            variant="ghost"
+            type="button"
+            aria-label={`Open ${reference.path} in VS Code`}
+            onClick={() => void perform(() => api.openReference(id, reference))}
+          >
+            <ExternalLinkIcon width={15} height={15} />
+          </IconButton>
+        </Tooltip>
       </figcaption>
       {error ? (
         <p className="ref-error" role="alert">

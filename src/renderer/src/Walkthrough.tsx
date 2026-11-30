@@ -1,6 +1,9 @@
-import { ArrowRight, GitPullRequest, Loader2 } from 'lucide-react'
+import { ArrowRightIcon, CommitIcon } from '@radix-ui/react-icons'
+import { Button, Flex, Heading, Select, Spinner, TextField } from '@radix-ui/themes'
+import { Label } from 'radix-ui'
 import { useState } from 'react'
 import type { AppState, NewSession } from '../../shared/types'
+import { ErrorNotice, SelectField } from './controls'
 import { SessionHistory } from './SessionHistory'
 import { agentNames, cleanError } from './ui'
 
@@ -52,28 +55,31 @@ export function Walkthrough({
   return (
     <section className="walkthrough-page">
       <div className="walkthrough-icon">
-        <GitPullRequest size={26} strokeWidth={1.6} />
+        <CommitIcon width={26} height={26} />
       </div>
-      <h1>PR Walkthrough</h1>
+      <Heading as="h1" size="6">
+        PR Walkthrough
+      </Heading>
       <p className="walkthrough-intro">
         Review a pull request with your agent, one step at a time. Ask about any change or open the
         referenced code in VS Code.
       </p>
       {state.configError && (
-        <div className="inline-error" role="alert">
+        <ErrorNotice>
           {state.configError}
-          <button
+          <Button
+            variant="ghost"
             type="button"
             onClick={() => void onReload().catch((e) => setError(cleanError(e)))}
           >
             Retry
-          </button>
-        </div>
+          </Button>
+        </ErrorNotice>
       )}
       <form className="walkthrough-form" onSubmit={(event) => void start(event)} aria-busy={busy}>
-        <label>
+        <Label.Root>
           PR URL
-          <input
+          <TextField.Root
             type="url"
             required
             value={url}
@@ -87,58 +93,45 @@ export function Walkthrough({
               setError('')
             }}
           />
-        </label>
-        <label>
+        </Label.Root>
+        <Label.Root>
           Agent settings
-          <select
-            aria-label="Agent settings"
+          <SelectField
+            label="Agent settings"
             required
+            placeholder="No integrations saved"
             value={profile?.id ?? ''}
             disabled={busy || !state.profiles.length || !!state.configError}
-            onChange={(event) => {
-              setProfileId(event.target.value)
+            onValueChange={(value) => {
+              setProfileId(value)
               setError('')
             }}
           >
-            {!state.profiles.length && <option value="">No integrations saved</option>}
             {state.profiles.map((item) => (
-              <option key={item.id} value={item.id}>
+              <Select.Item key={item.id} value={item.id}>
                 {item.name} · {agentNames[item.harness]}
-              </option>
+              </Select.Item>
             ))}
-          </select>
-        </label>
-        {profile?.error && (
-          <p className="inline-error" role="alert">
-            {profile.error}
-          </p>
-        )}
+          </SelectField>
+        </Label.Root>
+        {profile?.error && <ErrorNotice>{profile.error}</ErrorNotice>}
         {!state.profiles.length && !state.configError && (
           <p className="empty-commands">Add an integration to start your first walkthrough.</p>
         )}
-        {error && (
-          <p className="inline-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="walkthrough-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={onManageIntegrations}
-          >
+        {error && <ErrorNotice>{error}</ErrorNotice>}
+        <Flex justify="between" gap="3" className="walkthrough-actions">
+          <Button variant="surface" type="button" disabled={busy} onClick={onManageIntegrations}>
             Manage integrations
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="solid"
             type="submit"
-            className="primary-button"
             disabled={busy || !url.trim() || !profile || !!state.configError || !!profile.error}
           >
-            {busy ? <Loader2 size={16} className="spin" /> : <ArrowRight size={16} />}
+            {busy ? <Spinner size="1" /> : <ArrowRightIcon width={16} height={16} />}
             {busy ? 'Preparing checkout…' : 'Start walkthrough'}
-          </button>
-        </div>
+          </Button>
+        </Flex>
       </form>
       <SessionHistory
         sessions={walkthroughs}

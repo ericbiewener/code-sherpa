@@ -125,7 +125,7 @@ Playwright runs keep the app window hidden and unable to take focus by default. 
 ## Implementation
 
 - Electron main process owns agent processes, portable configuration, and local transcript storage.
-- The sandboxed React renderer uses a narrow, validated preload bridge.
+- The sandboxed React renderer uses a narrow, validated preload bridge. Its controls and layouts use Radix Themes, Primitives, and Icons. The active editor palette supplies colors for the app and its popups.
 - Codex uses `app-server` JSON-RPC; Claude uses the official Agent SDK with the configured executable; Pi uses RPC mode.
 - Approval controls appear when a harness requests them. Pi uses its tools and extensions and has no universal approval gate.
 
