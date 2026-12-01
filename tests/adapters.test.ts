@@ -12,7 +12,7 @@ afterEach(() => {
   for (const adapter of adapters.splice(0)) adapter.dispose()
 })
 
-function create(harness: Harness, resumeId?: string) {
+function create(harness: Harness, resumeId?: string, snapshot?: Session['snapshot']) {
   const events: AgentEvent[] = []
   const session: Session = {
     id: 'local',
@@ -25,6 +25,7 @@ function create(harness: Harness, resumeId?: string) {
     messages: [],
     interactions: [],
     resumeId,
+    snapshot,
   }
   const Adapter = harness === 'codex' ? CodexAdapter : PiAdapter
   const adapter = new Adapter({
@@ -36,6 +37,22 @@ function create(harness: Harness, resumeId?: string) {
   adapters.push(adapter)
   return { adapter, events }
 }
+
+it('reports a missing Pi submission and keeps the research draft out of the walkthrough', async () => {
+  const { adapter, events } = create('pi', undefined, {
+    title: 'Example',
+    base: 'a'.repeat(40),
+    head: 'b'.repeat(40),
+  })
+  await adapter.start()
+  await adapter.send('Review this PR.', 'overview')
+  await expect
+    .poll(() => events.find((event) => event.type === 'error')?.message)
+    .toContain('without submitting a valid overview')
+  expect(
+    events.some((event) => event.type === 'message' && event.message.role === 'assistant'),
+  ).toBe(false)
+})
 
 describe.each(['codex', 'pi'] as const)('%s adapter', (harness) => {
   it('streams messages and tool output, then finishes the turn', async () => {

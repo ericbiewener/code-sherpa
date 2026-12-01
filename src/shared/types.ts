@@ -84,6 +84,7 @@ export interface Session {
   launchCommand?: string
   settings?: AgentSettings
   settingsMigration?: SettingsMigration
+  profileId?: string
   profileName?: string
   title: string
   prUrl?: string
@@ -183,7 +184,7 @@ export type AgentEvent =
 
 export interface AgentAdapter {
   start(): Promise<void>
-  send(text: string): Promise<void>
+  send(text: string, walkthroughKind?: 'overview' | 'step'): Promise<void>
   interrupt(): Promise<void>
   respond(id: string, reply: InteractionReply): Promise<void>
   dispose(): void

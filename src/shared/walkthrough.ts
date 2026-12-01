@@ -45,10 +45,29 @@ export const stepSchema = z.object({
   kind: z.enum(['overview', 'step', 'answer']).optional(),
   title: z.string().trim().min(1).max(200),
   step: z
-    .array(z.object({ text: z.string().trim().min(1), codeRefs: z.array(codeRefSchema).max(12) }))
+    .array(
+      z.object({
+        text: z
+          .string()
+          .trim()
+          .min(1)
+          .describe(
+            'The Markdown explanation shown to the reviewer. Include the concrete changes and their effect.',
+          ),
+        codeRefs: z
+          .array(codeRefSchema)
+          .max(12)
+          .describe('Verified code excerpts for this explanation, or an empty array.'),
+      }),
+    )
     .min(1)
     .max(30),
-  final: z.boolean().optional(),
+  final: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set true only on the last walkthrough step. Omit for overviews and follow-up answers.',
+    ),
 })
 const sha = z.string().regex(/^[a-f0-9]{40}$/)
 export const snapshotSchema = z.object({
@@ -67,8 +86,24 @@ export interface CodeLine {
   kind: 'source' | 'add' | 'remove'
 }
 
+// Some agents introduce the JSON with a sentence on a separate line.
+function stepPayload(text: string) {
+  const start = text.search(/^[^\S\r\n]*(?:```(?:json|walkthrough)?[ \t]*\r?\n\s*)?\{/im)
+  return start < 0 ? '' : text.slice(start).trim()
+}
+
+export function looksLikeStep(text: string) {
+  if (/^\s*(?:```(?:json|walkthrough)?\s*)?\{\s*"(?:title|step|kind)"/i.test(text)) return true
+  // In a conversational reply, an example may have an unrelated "kind".
+  return /^(?:```(?:json|walkthrough)?\s*)?\{\s*"kind"\s*:\s*"(?:overview|step|answer)"/i.test(
+    stepPayload(text),
+  )
+}
+
 export function parseStep(text: string): WalkthroughStep | undefined {
-  const json = text.trim().replace(/^```(?:json|walkthrough)?\s*\n([\s\S]*)\n```$/i, '$1')
+  const json = stepPayload(text)
+    .replace(/^```(?:json|walkthrough)?\s*\n([\s\S]*)\n[ \t]*```$/i, '$1')
+    .trimStart()
   if (!json.startsWith('{')) return
   try {
     return stepSchema.safeParse(JSON.parse(json)).data

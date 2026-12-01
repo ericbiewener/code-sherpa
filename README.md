@@ -118,7 +118,7 @@ pnpm format:check
 pnpm package        # Unsigned application bundle in release/
 ```
 
-Tests use local protocol fixtures, including the real Claude SDK talking to a fixture CLI, and make no model requests. Electron tests require a graphical desktop. `pnpm test:clis` checks initialization against installed CLIs without sending prompts. Authenticated model generation has not been tested.
+Tests use local protocol fixtures, including the real Claude SDK talking to a fixture CLI, and make no model requests. Electron tests require a graphical desktop. `pnpm test:clis` checks initialization against installed CLIs without sending prompts.
 
 Playwright runs keep the app window hidden and unable to take focus by default. Screenshots and UI interactions still work in the background. To show the app for debugging, run `SHERPA_E2E_BACKGROUND=0 pnpm test:e2e`.
 
@@ -127,6 +127,7 @@ Playwright runs keep the app window hidden and unable to take focus by default. 
 - Electron main process owns agent processes, portable configuration, and local transcript storage.
 - The sandboxed React renderer uses a narrow, validated preload bridge. Its controls and layouts use Radix Themes, Primitives, and Icons. The active editor palette supplies colors for the app and its popups.
 - Codex uses `app-server` JSON-RPC; Claude uses the official Agent SDK with the configured executable; Pi uses RPC mode.
+- Pi walkthroughs load a bundled `submit_walkthrough` tool alongside the read-only review tools. The app renders the validated tool result. If Pi finishes a requested page in prose, the extension asks for a final submission in the same turn. Ordinary follow-up questions can be answered in chat.
 - Approval controls appear when a harness requests them. Pi uses its tools and extensions and has no universal approval gate.
 
 This version starts its own agent processes; it cannot attach to processes already running in another terminal. macOS is the verified platform. Windows launchers/process cleanup, installers, signing, and updates are not configured. There is no standalone browser backend.

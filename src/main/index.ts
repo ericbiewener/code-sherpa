@@ -21,6 +21,7 @@ import { SessionStore } from './store'
 import { importVSCodeTheme } from './vscode-theme'
 
 const directory = fileURLToPath(new URL('.', import.meta.url))
+const appIcon = join(directory, '../../logo.png')
 const backgroundTest = process.env.SHERPA_E2E_BACKGROUND === '1'
 if (backgroundTest && process.platform === 'darwin') app.setActivationPolicy('accessory')
 // Useful for isolated development/testing, without touching normal conversation data.
@@ -40,6 +41,7 @@ else {
   void app
     .whenReady()
     .then(async () => {
+      if (!app.isPackaged) app.dock?.setIcon(join(directory, '../../build/macos-icon.png'))
       const env = await shellEnvironment()
       const configStore = new ConfigStore(configFilePath(env))
       let config = defaultConfig()
@@ -194,6 +196,7 @@ function createWindow(config: AppConfig) {
     minWidth: 640,
     minHeight: 600,
     title: 'Code Sherpa',
+    icon: appIcon,
     backgroundColor: colors.bg,
     frame: false,
     autoHideMenuBar: true,

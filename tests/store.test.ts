@@ -52,6 +52,29 @@ it('keeps basic sessions out of walkthrough history and ignores invalid legacy U
   expect(await store.load()).toEqual(sessions)
 })
 
+it('recovers completed assistant walkthrough replies when reopening a saved session', async () => {
+  const step = {
+    kind: 'overview',
+    title: 'Update the fallback',
+    step: [{ text: 'Use one.', codeRefs: [] }],
+  }
+  const text = `I have a full picture of the change now.\n\n${JSON.stringify(step)}`
+  const session = legacySession('Begin walkthrough')
+  session.messages.push(
+    { id: 'overview', role: 'assistant', state: 'complete', text, createdAt: 2 },
+    { id: 'interrupted', role: 'assistant', state: 'running', text, createdAt: 3 },
+    { id: 'tool', role: 'tool', state: 'complete', text, createdAt: 4 },
+  )
+  const snapshot = { title: 'Example', base: 'a'.repeat(40), head: 'b'.repeat(40) }
+  await store.save([session, { ...session, id: 'guided', snapshot }])
+  const [chat, guided] = await store.load()
+  expect(chat.messages.every((message) => !message.step)).toBe(true)
+  expect(guided.messages.filter((message) => message.step)).toEqual([
+    { ...session.messages[1], step },
+  ])
+  expect(guided.messages[2].state).toBe('error')
+})
+
 it.each(['file:///tmp/pr', 'https://', 'not a URL'])(
   'rejects invalid PR metadata at the IPC boundary (%s)',
   (prUrl) => {

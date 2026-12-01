@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { editorLink, readReference } from '../src/main/walkthrough'
-import { codeRefSchema, parseStep, type Snapshot } from '../src/shared/walkthrough'
+import { codeRefSchema, looksLikeStep, parseStep, type Snapshot } from '../src/shared/walkthrough'
 
 let root: string
 let snapshot: Snapshot
@@ -46,6 +46,33 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true })
+})
+
+it('reads a complete walkthrough payload after introductory prose', () => {
+  const overview = {
+    kind: 'overview',
+    title: 'Use question replies',
+    step: [{ text: '## Purpose\n\nReturn `{ "status": "question" }`.', codeRefs: [] }],
+  }
+  const json = JSON.stringify(overview, null, 2)
+  for (const payload of [
+    json,
+    ['```json', json, '```'].join('\n'),
+    ['```walkthrough', json, '```'].join('\n'),
+  ]) {
+    expect(parseStep(payload)).toEqual(overview)
+    const reply = `I have a full picture of the change now.\n\n${payload}`
+    expect(parseStep(reply)).toEqual(overview)
+  }
+})
+
+it('recognizes a prefaced walkthrough while it streams and validates it before rendering', () => {
+  const partial = 'Ready.\n\n{"kind":"step","title":"Check the reply","step":['
+  expect(looksLikeStep(partial)).toBe(true)
+  expect(parseStep(partial)).toBeUndefined()
+  expect(parseStep(`${partial}]}`)).toBeUndefined()
+  expect(looksLikeStep('The function returns `{"kind":"question"}`.')).toBe(false)
+  expect(looksLikeStep('The function returns\n\n```json\n{"kind":"question"}\n```')).toBe(false)
 })
 
 it('resolves a renamed hunk from either side against the pinned blobs', async () => {

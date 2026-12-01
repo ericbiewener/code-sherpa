@@ -15,6 +15,7 @@
     "check": "pnpm typecheck && pnpm test",
     "format": "biome check --write .",
     "format:check": "biome ci .",
+    "icon:mac": "magick logo.png -resize 824x824 build/macos-bevel.png -composite -gravity center -background none -extent 1024x1024 -depth 8 PNG32:build/macos-icon.png",
     "package": "pnpm build && electron-builder --dir",
     "prepare": "husky .husky"
   },
@@ -39,8 +40,12 @@
     "directories": {
       "output": "release"
     },
-    "files": ["out/**/*", "package.json"],
+    "files": ["out/**/*", "package.json", "logo.png"],
+    "asarUnpack": ["out/main/pi-walkthrough.mjs", "out/main/chunks/**/*"],
+    "linux": { "icon": "logo.png" },
+    "win": { "icon": "logo.png" },
     "mac": {
+      "icon": "build/macos-icon.png",
       "category": "public.app-category.developer-tools",
       "identity": null
     }

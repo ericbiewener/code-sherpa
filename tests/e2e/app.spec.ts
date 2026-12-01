@@ -852,6 +852,28 @@ for (const command of ['codex', 'claude', 'pi'] as const) {
   })
 }
 
+test('the start screen remembers the last walkthrough profile across navigation and restart', async () => {
+  await addIntegration('codex', 'Review agent')
+  await createWalkthrough('Review agent')
+  await page.getByRole('button', { name: 'Walkthroughs', exact: true }).click()
+  await expect(combo('Agent settings')).toHaveText('Review agent · Codex')
+  await choose('Agent settings', 'pi · Pi')
+
+  await openSettings()
+  await page.getByRole('button', { name: 'Edit Review agent', exact: true }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Renamed agent')
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click()
+  await expect(combo('Integration')).toHaveCount(0)
+  await app.close()
+  await launch('PR Walkthrough')
+  await expect(combo('Agent settings')).toHaveText('Renamed agent · Codex')
+
+  await openSettings()
+  await page.getByRole('button', { name: 'Delete Renamed agent', exact: true }).click()
+  await closeSettings()
+  await expect(combo('Agent settings')).toHaveText('codex · Codex')
+})
+
 test('walkthrough exposes config errors and recovers after retry', async () => {
   await app.close()
   const config = await readFile(env.SHERPA_CONFIG_FILE, 'utf8')
@@ -940,7 +962,9 @@ test('creates integration-specific settings and preserves them across fresh inst
     '--mode',
     'rpc',
     '--tools',
-    'read,grep,find,ls',
+    'read,grep,find,ls,submit_walkthrough',
+    '--extension',
+    expect.stringMatching(/pi-walkthrough\.mjs$/),
     '--provider',
     'openai',
     '--model',

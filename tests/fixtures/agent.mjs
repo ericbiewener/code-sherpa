@@ -88,7 +88,7 @@ function walkthroughReply(text) {
   }
 }
 
-function finish(text) {
+function finish(text, page) {
   if (claude) {
     const id = `claude-message-${Date.now()}`
     output({
@@ -143,11 +143,26 @@ function finish(text) {
       result: { content: [{ type: 'text', text: 'A project readme.' }] },
       isError: false,
     })
-    output({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: text } })
+    const reply = page ? 'I have a full picture of the change now.' : text
+    output({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: reply } })
     output({
       type: 'message_end',
-      message: { role: 'assistant', content: [{ type: 'text', text }] },
+      message: { role: 'assistant', content: [{ type: 'text', text: reply }] },
     })
+    if (page) {
+      const tool = { toolName: 'submit_walkthrough', toolCallId: `page-${Date.now()}` }
+      output({ type: 'tool_execution_start', ...tool, args: page })
+      output({
+        type: 'tool_execution_end',
+        ...tool,
+        isError: false,
+        result: {
+          details: page,
+          content: [{ type: 'text', text: 'Submitted.' }],
+          terminate: true,
+        },
+      })
+    }
     output({ type: 'agent_end', willRetry: false })
     setTimeout(() => output({ type: 'agent_settled', aborted: false }), 100)
   } else {
@@ -383,9 +398,9 @@ createInterface({ input: process.stdin })
           })
         return
       }
-      finish(
-        walkthroughReply(text) ?? `Hello from **${pi ? 'Pi' : 'Codex'}**. Your project is ready.`,
-      )
+      const reply = walkthroughReply(text)
+      const page = pi && reply ? { kind: 'step', ...JSON.parse(reply) } : undefined
+      finish(reply ?? `Hello from **${pi ? 'Pi' : 'Codex'}**. Your project is ready.`, page)
       return
     }
     if (method === 'echo')

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { harnesses, type Session } from '../shared/types'
 import { agentSettingsSchema, prUrlSchema, settingsMigrationSchema } from '../shared/validation'
 
-import { snapshotSchema, stepSchema } from '../shared/walkthrough'
+import { parseStep, snapshotSchema, stepSchema } from '../shared/walkthrough'
 
 const itemSchema = z.object({
   id: z.string(),
@@ -23,6 +23,7 @@ const sessionSchema = z.object({
   launchCommand: z.string().optional(),
   settings: agentSettingsSchema.optional(),
   settingsMigration: settingsMigrationSchema.optional(),
+  profileId: z.string().optional(),
   profileName: z.string().optional(),
   title: z.string(),
   prUrl: prUrlSchema.optional(),
@@ -61,9 +62,17 @@ export class SessionStore {
           status: 'idle',
           error: undefined,
           interactions: [],
-          messages: session.messages.map((item) =>
-            item.state === 'running' ? { ...item, state: 'error' } : item,
-          ),
+          messages: session.messages.map((item) => {
+            if (item.state === 'running') item.state = 'error'
+            else if (
+              session.snapshot &&
+              item.role === 'assistant' &&
+              item.state === 'complete' &&
+              !item.step
+            )
+              item.step = parseStep(item.text)
+            return item
+          }),
         }
       })
     } catch (error) {

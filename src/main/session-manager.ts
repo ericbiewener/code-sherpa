@@ -129,6 +129,7 @@ export class SessionManager {
       resumeId: input.resumeId,
       harness,
       settings: this.profileSettings(profile),
+      profileId: profile.id,
       profileName: profile.name,
       cwd,
       id: review?.id ?? randomUUID(),
@@ -149,7 +150,7 @@ export class SessionManager {
       void this.send(
         session.id,
         input.initialPrompt,
-        review ? 'Start walkthrough of ' + input.prUrl : undefined,
+        review ? { label: 'Start walkthrough of ' + input.prUrl, kind: 'overview' } : undefined,
       )
       return session.id
     }
@@ -199,17 +200,19 @@ export class SessionManager {
     if (!session.snapshot) throw new Error('Open a guided walkthrough to continue.')
     const latest = session.messages.findLast((m) => m.step && m.step.kind !== 'answer')?.step
     if (!latest)
-      return this.send(
-        id,
-        `${overviewPrompt}\nPR: ${session.snapshot.title}`,
-        'Request PR overview',
-      )
+      return this.send(id, `${overviewPrompt}\nPR: ${session.snapshot.title}`, {
+        label: 'Request PR overview',
+        kind: 'overview',
+      })
     if (latest.kind === 'overview')
-      return this.send(id, `${firstStepPrompt}\nPR: ${session.snapshot.title}`, 'Begin walkthrough')
+      return this.send(id, `${firstStepPrompt}\nPR: ${session.snapshot.title}`, {
+        label: 'Begin walkthrough',
+        kind: 'step',
+      })
     return this.send(
       id,
       'Choose and present one next walkthrough step based on our entire discussion and the remaining PR changes. Use the walkthrough JSON format.',
-      'Continue walkthrough',
+      { label: 'Continue walkthrough', kind: 'step' },
     )
   }
 
@@ -247,6 +250,7 @@ export class SessionManager {
     if (!profile || profile.harness !== session.harness || profile.migration)
       throw new Error('Choose reviewed settings for the same integration')
     session.settings = this.profileSettings(profile)
+    session.profileId = profile.id
     session.profileName = profile.name
     delete session.settingsMigration
     delete session.launchCommand
@@ -276,7 +280,7 @@ export class SessionManager {
     return connection
   }
 
-  async send(id: string, text: string, label?: string) {
+  async send(id: string, text: string, walkthrough?: { label: string; kind: 'overview' | 'step' }) {
     const session = this.get(id)
     if (this.stopping.has(id) || ['running', 'waiting', 'starting'].includes(session.status))
       throw new Error('Wait for the current turn or stop it first')
@@ -286,8 +290,8 @@ export class SessionManager {
     session.messages.push({
       id: randomUUID(),
       role: 'user',
-      text: label ?? text,
-      walkthroughRequest: session.snapshot ? label !== undefined : undefined,
+      text: walkthrough?.label ?? text,
+      walkthroughRequest: session.snapshot ? !!walkthrough : undefined,
       createdAt: Date.now(),
     })
     if (session.title === 'New conversation') session.title = text.replace(/\s+/g, ' ').slice(0, 70)
@@ -301,7 +305,7 @@ export class SessionManager {
       if (this.connections.get(id) !== connection || this.closing) return
       session.status = 'running'
       this.changed()
-      await connection.adapter.send(text)
+      await connection.adapter.send(text, walkthrough?.kind)
     } catch (error) {
       if (
         (!connection || this.connections.get(id) === connection) &&
@@ -320,7 +324,12 @@ export class SessionManager {
           event.message.role === 'tool'
             ? { ...event.message, text: limitOutput(event.message.text) }
             : event.message
-        if (session.snapshot && message.role === 'assistant' && message.state === 'complete')
+        if (
+          session.snapshot &&
+          message.role === 'assistant' &&
+          message.state === 'complete' &&
+          message.step === undefined
+        )
           message.step = parseStep(message.text)
         if (index === -1) session.messages.push(message)
         else

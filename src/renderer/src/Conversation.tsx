@@ -30,6 +30,7 @@ import type {
   SherpaAPI,
   TranscriptItem,
 } from '../../shared/types'
+import { looksLikeStep } from '../../shared/walkthrough'
 import type { Perform } from './App'
 import { Disclosure, SelectField } from './controls'
 import { MessageMarkdown, StepCard } from './StepCard'
@@ -303,9 +304,7 @@ export function Conversation({ session, profiles, api, draft, onDraft, perform }
                     </StepCard>
                   ) : session.snapshot &&
                     message.role === 'assistant' &&
-                    /^\s*(?:```(?:json|walkthrough)?\s*)?\{\s*"(?:title|step|kind)"/i.test(
-                      message.text,
-                    ) ? (
+                    looksLikeStep(message.text) ? (
                     message.state === 'running' ? (
                       <div key={message.id} className="notice-message">
                         {activePage ? 'Preparing walkthrough response…' : 'Preparing PR overview…'}

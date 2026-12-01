@@ -1,19 +1,31 @@
+import { join } from 'node:path'
+import { parseStep } from '../../shared/walkthrough'
 import { BaseAdapter } from './base'
 import { contentText } from './codex'
+import { submissionInstructions, submissionSchema, submissionTool } from './pi-submission'
 import { AgentProcess, display, errorMessage, type WireRecord } from './transport'
 
 export class PiAdapter extends BaseAdapter {
   private process?: AgentProcess
   private assistantId?: string
-  private hadError = false
-  private lastError = ''
+  private providerError?: string
+  private requestedPage?: 'overview' | 'step'
+  private submitted = false
+  private rejectedSubmission = false
 
   async start() {
     const { executable, session, env } = this.options
     const resumeId = session.resumeId
     const args = ['--mode', 'rpc']
     const settings = session.settings?.harness === 'pi' ? session.settings.options : {}
-    if (session.snapshot) args.push('--tools', 'read,grep,find,ls')
+    if (session.snapshot) {
+      // The external Pi process needs the unpacked extension when the app is packaged.
+      const extension = join(import.meta.dirname, 'pi-walkthrough.mjs').replace(
+        /([/\\])app\.asar([/\\])/,
+        '$1app.asar.unpacked$2',
+      )
+      args.push('--tools', `read,grep,find,ls,${submissionTool}`, '--extension', extension)
+    }
     if (settings.provider) args.push('--provider', settings.provider)
     if (settings.model) args.push('--model', settings.model)
     if (settings.thinking) args.push('--thinking', settings.thinking)
@@ -32,7 +44,14 @@ export class PiAdapter extends BaseAdapter {
       for (const m of history.messages ?? []) {
         if (m.role === 'user' || m.role === 'assistant')
           this.message(m.role, contentText(m.content), { state: 'complete' })
-        if (m.role === 'toolResult')
+        if (
+          m.role === 'toolResult' &&
+          session.snapshot &&
+          m.toolName === submissionTool &&
+          !m.isError
+        )
+          this.presentSubmission(m.toolCallId, m.details)
+        else if (m.role === 'toolResult')
           this.message('tool', contentText(m.content), {
             id: m.toolCallId,
             title: m.toolName,
@@ -53,16 +72,46 @@ export class PiAdapter extends BaseAdapter {
     })
   }
 
-  async send(text: string) {
-    this.hadError = false
-    this.lastError = ''
+  async send(text: string, walkthroughKind?: 'overview' | 'step') {
+    this.providerError = undefined
+    this.requestedPage = walkthroughKind
+    this.submitted = false
+    this.rejectedSubmission = false
     const process = this.process
     if (!process) throw new Error('Pi process is not connected')
-    const result = await process.call('prompt', { message: text }, 'pi')
-    if (result.disposition === 'handled') {
-      await this.syncState()
-      this.emit({ type: 'status', status: 'idle' })
+    const message = walkthroughKind ? `${text}\n\n${submissionInstructions[walkthroughKind]}` : text
+    const result = await process.call('prompt', { message }, 'pi')
+    if (result.disposition === 'handled') await this.finishTurn()
+  }
+
+  private async finishTurn() {
+    this.cancelRequests()
+    if (this.rejectedSubmission && !this.submitted)
+      throw new Error(
+        'Pi could not submit a valid walkthrough page. See the failed submission for details.',
+      )
+    if (this.providerError) throw new Error(this.providerError)
+    if (this.requestedPage && !this.submitted)
+      throw new Error(
+        `Pi finished without submitting a valid ${this.requestedPage}. Request the page again to retry.`,
+      )
+    this.requestedPage = undefined
+    this.emit({ type: 'status', status: 'idle' })
+    await this.syncState()
+  }
+
+  private presentSubmission(id: string, details: unknown) {
+    const page = submissionSchema.safeParse(details)
+    if (!page.success || (this.requestedPage && page.data.kind !== this.requestedPage)) {
+      this.message('tool', 'Pi returned an invalid walkthrough submission.', {
+        id,
+        title: submissionTool,
+        state: 'error',
+      })
+      return false
     }
+    this.message('assistant', page.data.title, { id, step: page.data, state: 'complete' })
+    return true
   }
 
   private receive(record: WireRecord) {
@@ -71,11 +120,11 @@ export class PiAdapter extends BaseAdapter {
         this.emit({ type: 'status', status: 'running' })
         break
       case 'message_start':
-        if (record.message?.role === 'assistant')
+        if (record.message?.role === 'assistant' && !this.requestedPage)
           this.assistantId = this.message('assistant', '', { state: 'running' })
         break
       case 'message_update':
-        if (record.assistantMessageEvent?.type === 'text_delta') {
+        if (record.assistantMessageEvent?.type === 'text_delta' && !this.requestedPage) {
           this.assistantId ??= this.message('assistant', '', { state: 'running' })
           this.emit({
             type: 'delta',
@@ -86,21 +135,22 @@ export class PiAdapter extends BaseAdapter {
         break
       case 'message_end':
         if (record.message?.role === 'assistant') {
-          this.message('assistant', contentText(record.message.content), {
-            id: this.assistantId,
-            state: 'complete',
-          })
+          const text = contentText(record.message.content)
+          // On requested pages the final text is a draft until the tool submits it.
+          if (
+            !this.requestedPage ||
+            (record.message.stopReason === 'toolUse' && text && !parseStep(text))
+          )
+            this.message('assistant', text, { id: this.assistantId, state: 'complete' })
           this.assistantId = undefined
-          if (record.message.stopReason === 'error') {
-            this.hadError = true
-            this.lastError = record.message.errorMessage ?? 'Pi provider request failed'
-          } else {
-            this.hadError = false
-            this.lastError = ''
-          }
+          this.providerError =
+            record.message.stopReason === 'error'
+              ? record.message.errorMessage || 'Pi provider request failed'
+              : undefined
         }
         break
       case 'tool_execution_start':
+        if (this.options.session.snapshot && record.toolName === submissionTool) break
         this.message('tool', '', {
           id: record.toolCallId,
           title: record.toolName,
@@ -110,6 +160,15 @@ export class PiAdapter extends BaseAdapter {
         break
       case 'tool_execution_update':
       case 'tool_execution_end':
+        if (this.options.session.snapshot && record.toolName === submissionTool) {
+          if (record.type !== 'tool_execution_end') break
+          if (!record.isError) {
+            if (!this.submitted)
+              this.submitted = this.presentSubmission(record.toolCallId, record.result?.details)
+            break
+          }
+          this.rejectedSubmission = true
+        }
         this.message(
           'tool',
           contentText((record.result ?? record.partialResult)?.content) ||
@@ -127,14 +186,9 @@ export class PiAdapter extends BaseAdapter {
         )
         break
       case 'agent_settled':
-        this.cancelRequests()
-        if (this.hadError) this.emit({ type: 'error', message: this.lastError })
-        else {
-          this.emit({ type: 'status', status: 'idle' })
-          void this.syncState().catch((error) =>
-            this.emit({ type: 'error', message: errorMessage(error) }),
-          )
-        }
+        void this.finishTurn().catch((error) =>
+          this.emit({ type: 'error', message: errorMessage(error) }),
+        )
         break
       case 'auto_retry_start':
         this.message(
