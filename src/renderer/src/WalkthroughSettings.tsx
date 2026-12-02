@@ -84,8 +84,8 @@ export function WalkthroughSettings({
             spellCheck={false}
           />
           <span className="settings-hint" id="checkout-directory-hint">
-            Reuse a clean checkout at the PR commit, or create a worktree here. Leave blank to use
-            app storage.
+            Find a local checkout on any commit, or create a worktree here. Leave blank to use app
+            storage.
           </span>
           {directory.error && <ErrorNotice>{directory.error}</ErrorNotice>}
         </Label.Root>

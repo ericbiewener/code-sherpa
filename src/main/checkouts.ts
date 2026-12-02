@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readdir, realpath, rmdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { WalkthroughSettings } from '../shared/types'
 import { command } from './git'
 
@@ -134,6 +134,7 @@ export async function discoverCheckout(
   request: CheckoutRequest,
   settings: WalkthroughSettings,
   env: NodeJS.ProcessEnv,
+  walkthroughsDirectory: string,
 ): Promise<{ repository?: string; checkout?: string }> {
   const identity = repositoryIdentity(request.repositoryUrl)
   const identities = new Set(
@@ -149,6 +150,7 @@ export async function discoverCheckout(
   const seen = new Set<string>()
   const inspected = new Set<string>()
   let repository: string | undefined
+  let fallback: { repository: string; checkout: string; onBranch: boolean } | undefined
   for await (const candidate of candidates(root, settings.searchDepth ?? 1, preferred)) {
     if (inspected.has(candidate)) continue
     inspected.add(candidate)
@@ -174,19 +176,29 @@ export async function discoverCheckout(
       continue
     }
     repository ??= candidate
-    // Branch names choose among equivalent snapshots; the commit is authoritative.
     trees.sort(
       (a, b) =>
         Number(b.branch === `refs/heads/${request.branch}`) -
         Number(a.branch === `refs/heads/${request.branch}`),
     )
     for (const tree of trees) {
-      if (tree.bare || tree.prunable || tree.head !== request.head) continue
-      if (await checkoutMatches(tree.path, request.head, env)) {
+      // A previous walkthrough's private head or base is never the user's checkout.
+      if (tree.bare || tree.prunable || dirname(dirname(tree.path)) === walkthroughsDirectory)
+        continue
+      const path = await realpath(tree.path).catch(() => undefined)
+      if (!path) continue
+      if (tree.head === request.head && (await checkoutMatches(path, request.head, env))) {
         locations.set(key, candidate)
-        return { repository: candidate, checkout: await realpath(tree.path) }
+        return { repository: candidate, checkout: path }
       }
+      const onBranch = tree.branch === `refs/heads/${request.branch}`
+      if (!fallback || (onBranch && !fallback.onBranch))
+        fallback = { repository: candidate, checkout: path, onBranch }
     }
+  }
+  if (fallback) {
+    locations.set(key, fallback.repository)
+    return { repository: fallback.repository, checkout: fallback.checkout }
   }
   if (repository) locations.set(key, repository)
   else locations.delete(key)

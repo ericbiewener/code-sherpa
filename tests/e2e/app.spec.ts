@@ -662,7 +662,7 @@ test('keeps a long walkthrough scrollable with a compact index', async () => {
   await expect(markers.first()).toHaveAttribute('aria-current', 'step')
 })
 
-test('walkthrough checkout settings persist, reuse an existing repo, and detect changes on resume', async () => {
+test('walkthrough reuses a local checkout and stays pinned across branch changes and restarts', async () => {
   const checkouts = join(directory, 'checkouts')
   const borrowed = join(checkouts, 'renamed-project')
   await mkdir(checkouts)
@@ -708,6 +708,7 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   const session = (await getState()).sessions[0]
   expect(session.snapshot?.checkout).toEqual({ path: await realpath(borrowed), owned: false })
   await app.close()
+  execFileSync('git', ['-C', borrowed, 'switch', 'main'], { stdio: 'pipe' })
   await writeFile(join(borrowed, 'config.ts'), 'local changes\n')
   await launch('Settings')
   await expect(page.getByLabel('Checkout directory', { exact: true })).toHaveValue(checkouts)
@@ -721,7 +722,10 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
     .locator('.composer-area')
     .getByRole('button', { name: 'Begin walkthrough', exact: true })
     .click()
-  await expect(page.getByText(/The review checkout has moved, changed commits/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Resolve configuration' })).toBeVisible()
+  expect(await readFile(join(session.cwd, 'head', 'config.ts'), 'utf8')).toBe(
+    'const fallback = 1\n',
+  )
   expect(await readFile(join(borrowed, 'config.ts'), 'utf8')).toBe('local changes\n')
   const openedUrls = await app.evaluateHandle(() => [] as string[])
   await app.evaluate(({ shell }, urls) => {
@@ -729,6 +733,8 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
       urls.push(url)
     }
   }, openedUrls)
+  await page.getByRole('button', { name: 'Open config.ts in VS Code' }).click()
+  await page.getByRole('button', { name: 'Open usage.ts in VS Code' }).click()
   const header = page.locator('.review-nav')
   const editor = header.getByRole('button', { name: 'Open checkout in VS Code', exact: true })
   await expect(editor).toHaveText('')
@@ -743,6 +749,8 @@ test('walkthrough checkout settings persist, reuse an existing repo, and detect 
   await expect
     .poll(() => openedUrls.jsonValue())
     .toEqual([
+      `vscode://file${encodeURI(session.cwd)}/head/config.ts:1:7`,
+      `vscode://file${encodeURI(session.cwd)}/base/usage.ts:1:1`,
       `vscode://file${(await realpath(borrowed)).split('/').map(encodeURIComponent).join('/')}/`,
       prUrl,
     ])

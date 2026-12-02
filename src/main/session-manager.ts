@@ -23,12 +23,12 @@ import {
   checkoutEditorLink,
   discardReview,
   editorLink,
+  ensureReviewHead,
   firstStepPrompt,
   overviewPrompt,
   parsePullRequestUrl,
   prepareReview,
   readReference,
-  validateReviewCheckout,
 } from './walkthrough'
 
 interface Connection {
@@ -229,12 +229,13 @@ export class SessionManager {
 
   async referenceLink(id: string, ref: CodeRef) {
     const { root, snapshot } = this.review(id)
-    await validateReviewCheckout(snapshot, this.env)
+    if (ref.commit === 'HEAD') await ensureReviewHead(root, snapshot, this.env)
     return editorLink(root, ref)
   }
 
   checkoutLink(id: string) {
-    return checkoutEditorLink(this.review(id).root)
+    const { root, snapshot } = this.review(id)
+    return checkoutEditorLink(root, snapshot)
   }
 
   private profileSettings(profile: AppConfig['profiles'][number]) {
@@ -300,7 +301,7 @@ export class SessionManager {
     try {
       connection = this.connect(session)
       await connection.ready
-      if (session.snapshot) await validateReviewCheckout(session.snapshot, this.env)
+      if (session.snapshot) await ensureReviewHead(session.cwd, session.snapshot, this.env)
       // An interrupted startup or removed session must never launch a prompt.
       if (this.connections.get(id) !== connection || this.closing) return
       session.status = 'running'

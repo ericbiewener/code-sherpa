@@ -1,5 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { WalkthroughSettings } from '../shared/types'
 import { walkthroughSettingsSchema } from '../shared/validation'
@@ -7,7 +17,6 @@ import { type CodeLine, type CodeRef, type Snapshot, snapshotSchema } from '../s
 import {
   addReviewWorktree,
   checkoutDirectory,
-  checkoutMatches,
   discoverCheckout,
   removeReviewWorktree,
   repositoryIdentity,
@@ -75,7 +84,7 @@ export async function prepareReview(
             ? `${new URL(pr.url).origin}/${info.headRepositoryOwner.login}/${info.headRepository.name}`
             : undefined,
       }
-      const found = await discoverCheckout(canonical, request, settings, env)
+      const found = await discoverCheckout(canonical, request, settings, env, dirname(root))
       repository = found.repository ?? (await backingRepository(root, pr, env))
       const source = command(repository, env)
       // Fetch immutable objects without switching or resetting any existing branch.
@@ -110,7 +119,7 @@ export async function prepareReview(
           env,
         ))
       checkout = { path, owned: !found.checkout }
-      await symlink(path, join(root, 'head'), 'junction')
+      await source('git', ['worktree', 'add', '--detach', join(root, 'head'), pins.head])
     } else {
       await run('gh', [
         'repo',
@@ -150,14 +159,11 @@ export async function prepareReview(
       pins.head,
     )
     await writeFile(join(root, 'pr-description.md'), String(info.body ?? ''))
-    if (checkout && !(await checkoutMatches(checkout.path, pins.head, env)))
-      throw new Error(
-        'The review checkout changed while preparing the walkthrough. Start it again.',
-      )
     return { ...snapshot, ...(checkout ? { checkout } : {}) }
   } catch (error) {
     if (repository) {
       await removeReviewWorktree(repository, join(root, 'base'), env)
+      await removeReviewWorktree(repository, join(root, 'head'), env)
       if (checkout?.owned) await removeReviewWorktree(repository, checkout.path, env)
     }
     await rm(root, { recursive: true, force: true })
@@ -196,18 +202,47 @@ async function backingRepository(root: string, pr: PullRequest, env: NodeJS.Proc
   return target
 }
 
-export async function validateReviewCheckout(snapshot: Snapshot, env: NodeJS.ProcessEnv) {
-  if (snapshot.checkout && !(await checkoutMatches(snapshot.checkout.path, snapshot.head, env)))
-    throw new Error(
-      'The review checkout has moved, changed commits, or has local changes. Restore it to the reviewed commit or start a new walkthrough.',
-    )
+const upgradingHeads = new Map<string, Promise<void>>()
+
+export async function ensureReviewHead(root: string, snapshot: Snapshot, env: NodeJS.ProcessEnv) {
+  if (!snapshot.checkout) return
+  const pending = upgradingHeads.get(root)
+  if (pending) return pending
+  const upgrade = upgradeLinkedHead(root, snapshot.head, env)
+  upgradingHeads.set(root, upgrade)
+  try {
+    await upgrade
+  } finally {
+    upgradingHeads.delete(root)
+  }
+}
+
+async function upgradeLinkedHead(root: string, head: string, env: NodeJS.ProcessEnv) {
+  // Older sessions linked head/ directly to a mutable checkout. Switch that link
+  // atomically so resumed agents can keep using the paths in their conversation.
+  const link = join(root, 'head')
+  if (!(await lstat(link)).isSymbolicLink() || dirname(await readlink(link)) === root) return
+  const repository = join(root, 'base')
+  const pinned = await addReviewWorktree(repository, root, 'review-head', head, env)
+  const temporary = join(root, `head-${randomUUID()}`)
+  try {
+    await symlink(pinned, temporary, 'junction')
+    await rename(temporary, link)
+  } catch (error) {
+    await rm(temporary, { force: true })
+    await removeReviewWorktree(repository, pinned, env)
+    throw error
+  }
 }
 
 export async function discardReview(root: string, snapshot: Snapshot, env: NodeJS.ProcessEnv) {
   if (snapshot.checkout) {
-    const run = command(snapshot.checkout.path, env)
-    await run('git', ['worktree', 'remove', join(root, 'base')])
+    const base = join(root, 'base')
+    const run = command(base, env)
+    const head = await realpath(join(root, 'head'))
+    if (dirname(head) === (await realpath(root))) await run('git', ['worktree', 'remove', head])
     if (snapshot.checkout.owned) await run('git', ['worktree', 'remove', snapshot.checkout.path])
+    await run('git', ['worktree', 'remove', base])
   }
   await rm(root, { recursive: true, force: true })
 }
@@ -228,7 +263,7 @@ export async function readReference(
   ref: CodeRef,
   env: NodeJS.ProcessEnv,
 ): Promise<CodeLine[]> {
-  const run = command(join(root, 'head'), env)
+  const run = command(join(root, 'base'), env)
   const git = (...args: string[]) => run('git', args)
   const head = ref.commit === 'HEAD'
   const side = head ? 'head' : 'base'
@@ -322,8 +357,8 @@ export async function editorLink(root: string, ref: CodeRef) {
   )
 }
 
-export async function checkoutEditorLink(root: string) {
-  const checkout = await realpath(join(root, 'head'))
+export async function checkoutEditorLink(root: string, snapshot: Snapshot) {
+  const checkout = await realpath(snapshot.checkout?.path ?? join(root, 'head'))
   if (!(await stat(checkout)).isDirectory())
     throw new Error('The review checkout directory is unavailable.')
   return `vscode://file${checkout.split('/').map(encodeURIComponent).join('/')}/`

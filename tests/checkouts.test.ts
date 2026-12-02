@@ -12,7 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import {
   type CheckoutRequest,
@@ -24,13 +24,15 @@ import {
 } from '../src/main/checkouts'
 import { SessionStore } from '../src/main/store'
 import {
+  checkoutEditorLink,
   discardReview,
   editorLink,
+  ensureReviewHead,
   parsePullRequestUrl,
   prepareReview,
   readReference,
-  validateReviewCheckout,
 } from '../src/main/walkthrough'
+import type { WalkthroughSettings } from '../src/shared/types'
 import { codeRefSchema } from '../src/shared/walkthrough'
 
 let root: string
@@ -57,6 +59,10 @@ async function clone(path: string, remote = url) {
 }
 
 const reviewRoot = (name = 'review') => join(root, 'data', 'walkthroughs', name)
+
+function discover(settings: WalkthroughSettings = {}, prCheckout = request) {
+  return discoverCheckout(directory, prCheckout, settings, env, dirname(reviewRoot()))
+}
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'sherpa-checkouts-')))
@@ -114,11 +120,11 @@ it('normalizes repository identity without conflating owners or hosts', () => {
 
 it('finds a renamed main checkout and revalidates cached locations', async () => {
   const path = await clone(join(directory, 'renamed'))
-  expect((await discoverCheckout(directory, request, {}, env)).checkout).toBe(path)
+  expect((await discover()).checkout).toBe(path)
   git(path, 'switch', 'main')
-  expect((await discoverCheckout(directory, request, {}, env)).checkout).toBeUndefined()
+  expect((await discover()).checkout).toBe(path)
   await rm(path, { recursive: true })
-  expect(await discoverCheckout(directory, request, {}, env)).toEqual({ repository: undefined })
+  expect(await discover()).toEqual({ repository: undefined })
 })
 
 it('discovers registered worktrees outside the search root and handles NUL-delimited paths', async () => {
@@ -131,7 +137,9 @@ it('discovers registered worktrees outside the search root and handles NUL-delim
     encoding: 'utf8',
   })
   expect(parseWorktrees(output).map((tree) => tree.path)).toEqual([path, linked])
-  expect((await discoverCheckout(directory, request, {}, env)).checkout).toBe(linked)
+  expect((await discover()).checkout).toBe(linked)
+  git(linked, 'commit', '--allow-empty', '-m', 'Local work ahead of the PR')
+  expect((await discover()).checkout).toBe(linked)
 })
 
 it('can discover from a .git file when the main checkout is outside the directory', async () => {
@@ -140,44 +148,42 @@ it('can discover from a .git file when the main checkout is outside the director
   const linked = join(directory, 'unrelated-name')
   git(path, 'worktree', 'add', linked, 'feature')
   expect((await lstat(join(linked, '.git'))).isFile()).toBe(true)
-  expect((await discoverCheckout(directory, request, {}, env)).checkout).toBe(linked)
+  expect((await discover()).checkout).toBe(linked)
 })
 
 it('honors search depth and skips repositories from other owners', async () => {
   await clone(join(directory, 'widget'), 'https://github.com/other/widget')
   const nested = await clone(join(directory, 'work', 'renamed'))
-  expect((await discoverCheckout(directory, request, {}, env)).repository).toBeUndefined()
-  expect((await discoverCheckout(directory, request, { searchDepth: 2 }, env)).checkout).toBe(
-    nested,
-  )
+  expect((await discover()).repository).toBeUndefined()
+  expect((await discover({ searchDepth: 2 })).checkout).toBe(nested)
 })
 
 it('matches fork remotes and permits detached checkouts at the pinned commit', async () => {
   const fork = 'https://github.com/contributor/widget'
   const path = await clone(join(directory, 'fork'), fork)
   git(path, 'checkout', '--detach', request.head)
-  expect(
-    (await discoverCheckout(directory, { ...request, headRepositoryUrl: fork }, {}, env)).checkout,
-  ).toBe(path)
+  expect((await discover({}, { ...request, headRepositoryUrl: fork })).checkout).toBe(path)
 })
 
 it('continues to another clone if the first matching repository is dirty', async () => {
   const dirty = await clone(join(directory, 'widget'))
   await writeFile(join(dirty, 'example.ts'), 'local edits\n')
   const clean = await clone(join(directory, 'second'))
-  expect((await discoverCheckout(directory, request, {}, env)).checkout).toBe(clean)
+  expect((await discover()).checkout).toBe(clean)
 })
 
 it('reuses a checkout, resolves editor links, persists ownership, and preserves it on cleanup', async () => {
   const path = await clone(join(directory, 'widget'))
   const snapshot = await prepareReview(reviewRoot(), pr, env, { checkoutDirectory: directory })
   expect(snapshot.checkout).toEqual({ path, owned: false })
-  expect(await realpath(join(reviewRoot(), 'head'))).toBe(path)
+  const head = join(reviewRoot(), 'head')
+  expect(git(head, 'rev-parse', 'HEAD')).toBe(request.head)
+  expect(await checkoutEditorLink(reviewRoot(), snapshot)).toBe(`vscode://file${path}/`)
   const ref = codeRefSchema.parse({ path: 'example.ts', kind: 'source', startLine: 1, endLine: 1 })
   expect(await readReference(reviewRoot(), snapshot, ref, env)).toMatchObject([
     { text: 'const value = 1' },
   ])
-  expect(await editorLink(reviewRoot(), ref)).toBe(`vscode://file${path}/example.ts:1:1`)
+  expect(await editorLink(reviewRoot(), ref)).toBe(`vscode://file${head}/example.ts:1:1`)
   const store = new SessionStore(join(root, 'sessions.json'))
   await store.save([
     {
@@ -207,7 +213,7 @@ it('reuses a checkout, resolves editor links, persists ownership, and preserves 
 })
 
 it.each(['dirty', 'stale', 'untracked'])(
-  'creates a detached worktree without modifying a %s checkout',
+  'keeps the review pinned while reusing a %s checkout',
   async (state) => {
     const path = await clone(join(directory, 'widget'))
     if (state === 'dirty') await writeFile(join(path, 'example.ts'), 'local edits\n')
@@ -216,12 +222,14 @@ it.each(['dirty', 'stale', 'untracked'])(
     const before = git(path, 'status', '--porcelain')
     const head = git(path, 'rev-parse', 'HEAD')
     const snapshot = await prepareReview(reviewRoot(), pr, env, { checkoutDirectory: directory })
-    expect(snapshot.checkout).toEqual({ path: join(directory, 'widget.feature'), owned: true })
+    expect(snapshot.checkout).toEqual({ path, owned: false })
     expect(git(path, 'status', '--porcelain')).toBe(before)
     expect(git(path, 'rev-parse', 'HEAD')).toBe(head)
-    if (!snapshot.checkout) throw new Error('Missing checkout')
-    expect(git(snapshot.checkout.path, 'rev-parse', 'HEAD')).toBe(request.head)
-    expect(git(snapshot.checkout.path, 'branch', '--show-current')).toBe('')
+    expect(git(join(reviewRoot(), 'head'), 'rev-parse', 'HEAD')).toBe(request.head)
+    expect(await readFile(join(reviewRoot(), 'head', 'example.ts'), 'utf8')).toBe(
+      'const value = 1\n',
+    )
+    expect(await readdir(directory)).toEqual(['widget'])
     await discardReview(reviewRoot(), snapshot, env)
     expect(await statOrMissing(join(directory, 'widget.feature'))).toBeUndefined()
   },
@@ -244,8 +252,8 @@ it('fetches missing PR commits without resetting the existing branch', async () 
   git(path, 'remote', 'set-url', 'origin', url)
   const snapshot = await prepareReview(reviewRoot(), pr, env, { checkoutDirectory: directory })
   expect(git(path, 'branch', '--show-current')).toBe('main')
-  if (!snapshot.checkout) throw new Error('Missing checkout')
-  expect(git(snapshot.checkout.path, 'rev-parse', 'HEAD')).toBe(request.head)
+  expect(snapshot.checkout).toEqual({ path, owned: false })
+  expect(git(join(reviewRoot(), 'head'), 'rev-parse', 'HEAD')).toBe(request.head)
 })
 
 it('sanitizes names and keeps occupied paths intact', async () => {
@@ -260,23 +268,41 @@ it('sanitizes names and keeps occupied paths intact', async () => {
   expect(await readFile(join(occupied, 'keep'), 'utf8')).toBe('untouched')
 })
 
-it('rejects a borrowed checkout that changes after preparation', async () => {
+it('upgrades a saved walkthrough that linked head directly to a checkout', async () => {
   const path = await clone(join(directory, 'widget'))
-  const snapshot = await prepareReview(reviewRoot(), pr, env, { checkoutDirectory: directory })
-  await validateReviewCheckout(snapshot, env)
+  const root = reviewRoot()
+  const snapshot = await prepareReview(root, pr, env, { checkoutDirectory: directory })
+  // Recreate the on-disk layout used by earlier versions.
+  git(path, 'worktree', 'remove', join(root, 'head'))
+  await symlink(path, join(root, 'head'), 'junction')
   git(path, 'switch', 'main')
-  await expect(validateReviewCheckout(snapshot, env)).rejects.toThrow('start a new walkthrough')
+  await writeFile(join(path, 'example.ts'), 'work in progress\n')
+
+  await Promise.all([ensureReviewHead(root, snapshot, env), ensureReviewHead(root, snapshot, env)])
+  await ensureReviewHead(root, snapshot, env)
+  expect(git(join(root, 'head'), 'rev-parse', 'HEAD')).toBe(request.head)
+  expect(await readFile(join(root, 'head', 'example.ts'), 'utf8')).toBe('const value = 1\n')
+  expect(await readFile(join(path, 'example.ts'), 'utf8')).toBe('work in progress\n')
+  expect(await checkoutEditorLink(root, snapshot)).toBe(`vscode://file${path}/`)
+  expect((await readdir(root)).filter((name) => name.startsWith('review-head'))).toHaveLength(1)
+  const second = await prepareReview(reviewRoot('second'), pr, env, {
+    checkoutDirectory: directory,
+  })
+  expect(second.checkout).toEqual({ path, owned: false })
+  await discardReview(reviewRoot('second'), second, env)
+  await discardReview(root, snapshot, env)
+  expect(git(path, 'worktree', 'list', '--porcelain')).not.toContain('prunable')
 })
 
 it('skips missing worktrees whose paths are still registered with Git', async () => {
-  const path = await clone(join(directory, 'widget'))
-  git(path, 'switch', 'main')
+  const path = join(directory, 'widget.git')
+  git(directory, 'clone', '--bare', origin, path)
+  git(path, 'remote', 'set-url', 'origin', url)
   const missing = join(directory, 'widget.feature')
   git(path, 'worktree', 'add', missing, 'feature')
   await rm(missing, { recursive: true })
   const snapshot = await prepareReview(reviewRoot(), pr, env, { checkoutDirectory: directory })
-  expect(snapshot.checkout?.path).toBe(`${missing}-2`)
-  expect(git(path, 'branch', '--show-current')).toBe('main')
+  expect(snapshot.checkout).toEqual({ path: `${missing}-2`, owned: true })
 })
 
 it.each([true, false])(
@@ -286,8 +312,12 @@ it.each([true, false])(
     git(origin, 'commit', '--allow-empty', '-m', 'Unrelated base')
     git(origin, 'update-ref', 'refs/heads/main', 'HEAD')
     git(origin, 'switch', 'feature')
-    const path = await clone(join(directory, 'widget'))
-    if (!borrowed) git(path, 'switch', 'main')
+    const path = join(directory, 'widget')
+    if (borrowed) await clone(path)
+    else {
+      git(directory, 'clone', '--bare', origin, path)
+      git(path, 'remote', 'set-url', 'origin', url)
+    }
     const before = git(path, 'rev-parse', 'HEAD')
     await expect(
       prepareReview(reviewRoot(), pr, env, { checkoutDirectory: directory }),
